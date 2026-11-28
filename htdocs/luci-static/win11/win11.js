@@ -1064,17 +1064,35 @@
 		iframe.addEventListener('load', function () {
 			clearTimeout(loadTimer);
 			if (w.closed) return;
-			w.loaded = true;
-			if (w.loadingEl) w.loadingEl.hidden = true;
-			if (w.errorEl) w.errorEl.hidden = true;
 			/* same-origin frames report clicks from inside, so
 			 * the window also comes forward when its page is
 			 * clicked; cross-origin (Netdata) just throws here */
 			try {
 				var doc = iframe.contentDocument;
-				if (doc)
+				if (doc) {
+					/* in-iframe navigation (an edit link, a
+					 * form redirect, a tab whose href lost
+					 * ?embed=1) can load the full desktop
+					 * nested inside this window - reload it
+					 * embedded instead of showing a desktop
+					 * inside a window */
+					if (doc.getElementById('desktop')) {
+						var loc = iframe.contentWindow.location.href;
+						if (!/[?&]embed=1(&|$)/.test(loc)) {
+							loadTimer = setTimeout(function () {
+								if (!w.loaded && !w.closed)
+									showFrameError(w, '加载超时，可能是页面没有响应。');
+							}, 8000);
+							iframe.src = withEmbed(loc);
+							return;
+						}
+					}
 					doc.addEventListener('mousedown', function () { focusWindow(w); });
+				}
 			} catch (e) {}
+			w.loaded = true;
+			if (w.loadingEl) w.loadingEl.hidden = true;
+			if (w.errorEl) w.errorEl.hidden = true;
 		});
 		iframe.addEventListener('error', function () {
 			clearTimeout(loadTimer);
