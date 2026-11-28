@@ -1,0 +1,151 @@
+#!/bin/sh
+# luci-theme-win11 - router-side wallpaper storage (uci + file)
+#
+# Follows the luci.51ddns rpcd pattern (list/call dispatch, jshn
+# for JSON in/out). Methods:
+#   get_wallpaper      -> { wallpaper, wallpaper_url, wallpaper_file, file_mtime }
+#   set_wallpaper      -> { wallpaper, wallpaper_url } (validated, then uci)
+#   set_wallpaper_file -> { data } base64 JPEG/PNG, decoded <= 800 KB
+#
+# uci config: /etc/config/win11, section `config win11 'global'`.
+
+. /usr/share/libubox/jshn.sh
+
+WALLPAPER_FILE="/www/luci-static/win11/custom-wallpaper.jpg"
+MAX_FILE_BYTES=819200
+
+wallpaper_valid() {
+	case "$1" in
+		default|bloom|bing|gradient-blue|gradient-purple|gradient-green|url|upload) return 0 ;;
+		*) return 1 ;;
+	esac
+}
+
+# a wallpaper URL must be http(s), <= 2048 chars, and contain no
+# shell- or whitespace-tricky characters (it goes through uci set)
+url_valid() {
+	[ "${#1}" -le 2048 ] || return 1
+	case "$1" in
+		http://*|https://*) ;;
+		*) return 1 ;;
+	esac
+	printf '%s' "$1" | grep -Eq '^https?://[A-Za-z0-9._~:/?#@!&()*+,;=%-]+$'
+}
+
+err() {
+	json_init
+	json_add_string "error" "$1"
+	json_dump
+	json_cleanup
+	exit 1
+}
+
+ensure_section() {
+	uci -q get win11.global >/dev/null 2>&1 || uci set win11.global=win11
+}
+
+do_get() {
+	local w u f m
+	w="$(uci -q get win11.global.wallpaper || echo 'default')"
+	u="$(uci -q get win11.global.wallpaper_url || echo '')"
+	f="$(uci -q get win11.global.wallpaper_file || echo "$WALLPAPER_FILE")"
+	wallpaper_valid "$w" || w='default'
+	m=0
+	[ -f "$f" ] && m="$(stat -c %Y "$f" 2>/dev/null || echo 0)"
+	json_init
+	json_add_string "wallpaper" "$w"
+	json_add_string "wallpaper_url" "$u"
+	json_add_string "wallpaper_file" "$f"
+	json_add_int "file_mtime" "$m"
+	json_dump
+	json_cleanup
+}
+
+do_set() {
+	read -r input
+	json_load "$input" || err "bad json"
+	local w u
+	json_get_var w wallpaper
+	json_get_var u wallpaper_url
+	[ -n "$w" ] || err "missing wallpaper"
+	wallpaper_valid "$w" || err "bad wallpaper value"
+	if [ "$w" = "url" ]; then
+		[ -n "$u" ] || err "missing wallpaper_url"
+		url_valid "$u" || err "bad wallpaper_url"
+	else
+		u=""
+	fi
+	ensure_section
+	uci set win11.global.wallpaper="$w"
+	uci set win11.global.wallpaper_url="$u"
+	uci set win11.global.wallpaper_file="$WALLPAPER_FILE"
+	uci commit win11
+	json_init
+	json_add_boolean "ok" 1
+	json_dump
+	json_cleanup
+}
+
+do_set_file() {
+	read -r input
+	json_load "$input" || err "bad json"
+	local data
+	json_get_var data data
+	[ -n "$data" ] || err "missing data"
+	# base64 only, and short enough to decode under the limit
+	printf '%s' "$data" | grep -Eq '^[A-Za-z0-9+/=]+$' || err "bad base64"
+	[ "${#data}" -le 1092400 ] || err "image too large"
+	local tmp="/tmp/win11-wallpaper.$$.tmp"
+	printf '%s' "$data" | base64 -d > "$tmp" 2>/dev/null || { rm -f "$tmp"; err "bad base64"; }
+	local size
+	size="$(wc -c < "$tmp" | tr -d ' ')"
+	[ "$size" -le "$MAX_FILE_BYTES" ] || { rm -f "$tmp"; err "image too large"; }
+	# JPEG (FFD8FF) or PNG (89504E47) magic only
+	local magic
+	magic="$(od -An -tx1 -N4 "$tmp" | tr -d ' \n')"
+	case "$magic" in
+		ffd8ff*|89504e47) ;;
+		*) rm -f "$tmp"; err "not a JPEG or PNG image" ;;
+	esac
+	mkdir -p "$(dirname "$WALLPAPER_FILE")"
+	mv "$tmp" "$WALLPAPER_FILE"
+	chmod 644 "$WALLPAPER_FILE"
+	ensure_section
+	uci set win11.global.wallpaper="upload"
+	uci set win11.global.wallpaper_file="$WALLPAPER_FILE"
+	uci commit win11
+	local m
+	m="$(stat -c %Y "$WALLPAPER_FILE" 2>/dev/null || echo 0)"
+	json_init
+	json_add_boolean "ok" 1
+	json_add_string "file" "$WALLPAPER_FILE"
+	json_add_int "file_mtime" "$m"
+	json_dump
+	json_cleanup
+}
+
+case "$1" in
+	list)
+		json_init
+		json_add_object "get_wallpaper"
+		json_close_object
+		json_add_object "set_wallpaper"
+		json_add_string "wallpaper" ""
+		json_add_string "wallpaper_url" ""
+		json_close_object
+		json_add_object "set_wallpaper_file"
+		json_add_string "data" ""
+		json_close_object
+		json_dump
+		json_cleanup
+		;;
+	call)
+		case "$2" in
+			get_wallpaper) do_get ;;
+			set_wallpaper) do_set ;;
+			set_wallpaper_file) do_set_file ;;
+			*) echo '{"error":"method not found"}'; exit 1 ;;
+		esac
+		;;
+	*) exit 1 ;;
+esac

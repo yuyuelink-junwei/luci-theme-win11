@@ -1,0 +1,113 @@
+{#
+ Copyright 2020 Jerrykuku <jerrykuku@qq.com> (Argon theme skeleton)
+ Copyright 2026 luci-theme-win11 contributors
+ Licensed to the public under the Apache License 2.0.
+
+ Windows 11 desktop style footer. Page skeleton follows
+ luci-theme-argon's footer.ut (close the content containers,
+ version footer, luciLocation, load the menu module); the
+ Start menu, taskbar and submenu panel are Win11.
+-#}
+
+				</div>
+			</div>
+		</div>
+
+		<div id="startmenu" hidden>
+			<div class="start-search">
+				<input id="start-search" type="text" autocomplete="off" placeholder="{{ _('Type here to search') }}">
+			</div>
+			<div class="start-section-label">{{ _('Pinned') }}</div>
+			<div id="start-apps" class="start-apps"></div>
+			<div class="start-settings">
+				<button type="button" class="start-settings-btn" id="start-personalize">
+					<svg viewBox="0 0 24 24" width="18" height="18" fill="#0078d4"><path d="M12 3a9 9 0 0 0 0 18c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16a5 5 0 0 0 5-5c0-4.42-4.03-8-9-8zm-5.5 9c-.83 0-1.5-.67-1.5-1.5S5.67 9 6.5 9 8 9.67 8 10.5 7.33 12 6.5 12zm3-4C8.67 8 8 7.33 8 6.5S8.67 5 9.5 5s1.5.67 1.5 1.5S10.33 8 9.5 8zm5 0c-.83 0-1.5-.67-1.5-1.5S13.67 5 14.5 5s1.5.67 1.5 1.5S15.33 8 14.5 8zm3 4c-.83 0-1.5-.67-1.5-1.5S16.67 9 17.5 9s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg>
+					<span>{{ _('Personalize') }}</span>
+				</button>
+			</div>
+			<div class="start-bottom">
+				<span class="start-user">
+					<span class="start-avatar">R</span>
+					<span>root</span>
+				</span>
+				<span class="start-version">
+					{{ version.luciname }} {{ version.luciversion }} / {{ version.distname }} {{ version.distversion }}
+				</span>
+				<a class="start-power" id="start-logout" href="{{ dispatcher.build_url('admin/logout') }}" title="{{ _('Logout') }}">
+					<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.3 6.3a8 8 0 1 0 11.4 0"/></svg>
+				</a>
+			</div>
+		</div>
+
+		<!-- Submenu flyout: opened by menu-win11.js when a section
+		     (Services, Status, ...) has sub-pages. Filled and shown
+		     by script; a plain link list, no navigation on open. -->
+		<div id="win-submenu" class="win-submenu" hidden>
+			<div class="win-submenu-titlebar">
+				<span class="win-submenu-title" id="win-submenu-title"></span>
+				<button type="button" class="win-btn win-close" id="win-submenu-close" title="{{ _('Close') }}" aria-label="{{ _('Close') }}">&#10005;</button>
+			</div>
+			<div class="win-submenu-list" id="win-submenu-list"></div>
+		</div>
+
+		<!-- Personalization panel: desktop wallpaper settings.
+		     Stored on the router (/etc/config/win11, via the
+		     luci.win11 rpcd object), so they apply in every
+		     browser and on every device. -->
+		<div id="win-personalize" class="win-personalize" hidden>
+			<div class="win-submenu-titlebar">
+				<span class="win-submenu-title">{{ _('Personalize') }}</span>
+				<button type="button" class="win-btn win-close" id="win-personalize-close" title="{{ _('Close') }}" aria-label="{{ _('Close') }}">&#10005;</button>
+			</div>
+			<div class="win-personalize-body">
+				<div class="wp-label">{{ _('Wallpaper') }}</div>
+				<div class="wp-presets" id="wp-presets"></div>
+				<div class="wp-label">{{ _('Custom image URL') }}</div>
+				<div class="wp-row">
+					<input id="wp-url" type="text" autocomplete="off" placeholder="https://example.com/wallpaper.jpg">
+					<button type="button" id="wp-url-apply" class="primary">{{ _('Apply') }}</button>
+				</div>
+				<div class="wp-label">{{ _('Upload a local image') }}</div>
+				<div class="wp-row">
+					<label class="wp-upload-btn" for="wp-file">{{ _('Choose an image…') }}</label>
+					<input id="wp-file" type="file" accept="image/*" hidden>
+					<span class="wp-file-name" id="wp-file-name"></span>
+				</div>
+				<div class="wp-error" id="wp-error" hidden></div>
+				<div class="wp-row wp-actions">
+					<button type="button" id="wp-restore">{{ _('Restore default') }}</button>
+				</div>
+				<div class="wp-note">{{ _('Wallpaper settings are saved on the router, so they apply in every browser and on every device. Uploaded images must be smaller than 800 KB.') }}</div>
+			</div>
+		</div>
+
+		<!-- Desktop right-click menu: built fresh by win11.js on
+		     every open (fixed items + items from the menu tree) -->
+		<div id="win-context-menu" class="win-context-menu" hidden></div>
+
+		<div id="taskbar">
+			<button type="button" id="start-btn" title="Start" aria-label="Start">
+				<svg viewBox="0 0 24 24" width="22" height="22"><rect x="3" y="3" width="8" height="8" rx="1" fill="#00adef"/><rect x="13" y="3" width="8" height="8" rx="1" fill="#00adef"/><rect x="3" y="13" width="8" height="8" rx="1" fill="#00adef"/><rect x="13" y="13" width="8" height="8" rx="1" fill="#00adef"/></svg>
+			</button>
+			<div class="taskbar-search">
+				<input id="taskbar-search" type="text" autocomplete="off" placeholder="{{ _('Search') }}">
+			</div>
+			<div id="taskbar-apps"></div>
+			<div class="taskbar-tray">
+				<div id="indicators" class="pull-right"></div>
+				<button type="button" id="win-clock">
+					<span id="clock-time">--:--</span>
+					<span id="clock-date"></span>
+				</button>
+				<button type="button" id="show-desktop" title="{{ _('Show desktop') }}" aria-label="{{ _('Show desktop') }}"></button>
+			</div>
+		</div>
+
+		<script src="{{ media }}/win11.js"></script>
+		<script>
+			// thanks for Jo-Philipp Wich <jow@openwrt.org>
+			var luciLocation = {{ ctx.path }};
+		</script>
+		<script type="text/javascript">L.require('menu-win11')</script>
+	</body>
+</html>

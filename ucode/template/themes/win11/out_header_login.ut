@@ -1,0 +1,16 @@
+{#
+ Copyright 2008 Steven Barth <steven@midlink.org>
+ Copyright 2008-2019 Jo-Philipp Wich <jo@mein.io>
+ Copyright 2026 luci-theme-win11 contributors
+ Licensed to the public under the Apache License 2.0.
+
+ Sends the login page head (header_login) exactly once,
+ same mechanism as luci-theme-argon.
+-#}
+
+{%
+	if (!ctx.template_header_sent) {
+		include("themes/" + theme + "/header_login");
+		ctx.template_header_sent = true;
+	}
+%}

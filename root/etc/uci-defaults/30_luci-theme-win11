@@ -1,0 +1,35 @@
+#!/bin/sh
+
+changed=0
+
+set_opt() {
+	local key=$1
+	local val=$2
+
+	if ! uci -q get "luci.$key" 2>/dev/null; then
+		uci set "luci.$key=$val"
+		changed=1
+	fi
+}
+
+set_opt themes.Win11 /luci-static/win11
+
+# router-side wallpaper storage: /etc/config/win11, created only
+# once - an existing choice is never overwritten here
+if ! uci -q get win11.global >/dev/null 2>&1; then
+	uci set win11.global=win11
+	uci set win11.global.wallpaper='default'
+	uci set win11.global.wallpaper_url=''
+	uci set win11.global.wallpaper_file='/www/luci-static/win11/custom-wallpaper.jpg'
+	uci commit win11
+fi
+
+if [ "$PKG_UPGRADE" != 1 ] && [ $changed = 1 ]; then
+	set_opt main.mediaurlbase /luci-static/win11
+fi
+
+if [ $changed = 1 ]; then
+	uci commit luci
+fi
+
+exit 0

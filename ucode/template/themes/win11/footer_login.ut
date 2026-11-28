@@ -1,0 +1,25 @@
+{#
+ Copyright 2020 Jerrykuku <jerrykuku@qq.com> (Argon theme skeleton)
+ Copyright 2026 luci-theme-win11 contributors
+ Licensed to the public under the Apache License 2.0.
+
+ Login page footer. Follows luci-theme-argon's footer_login.ut:
+ closes the login container opened in sysauth.ut, then the
+ version footer and the page. The footer sits inside the
+ login container (absolute bottom bar) because the login
+ page body hides overflow like a lock screen.
+-#}
+
+		<footer class="win-login-footer">
+			<div>
+				<a class="luci-link" href="https://github.com/openwrt/luci" target="_blank">Powered by {{ version.luciname }} ({{ version.luciversion }})</a>
+				<a class="luci-link" href="{{ version.disturl }}" target="_blank">{{ version.distname }} {{ version.distversion }}-{{ version.distrevision }}</a>
+			</div>
+		</footer>
+	</div>
+	<script>
+		// thanks for Jo-Philipp Wich <jow@openwrt.org>
+		var luciLocation = {{ ctx.path }};
+	</script>
+	</body>
+</html>

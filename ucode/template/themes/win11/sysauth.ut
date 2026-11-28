@@ -1,0 +1,146 @@
+{#
+ Copyright 2020 Jerrykuku <jerrykuku@qq.com> (Argon theme skeleton)
+ Copyright 2026 luci-theme-win11 contributors
+ Licensed to the public under the Apache License 2.0.
+
+ Windows 11 lock-screen style login page.
+
+ The login form is plain HTML on purpose: it is rendered by this
+ template, never by JavaScript. (v1 rendered it through a JS view;
+ when that script failed to load, LuCI cleared #view and the page
+ came up with no inputs at all.) The small inline script below
+ only updates the lock-screen clock, plays the slide-up animation
+ and loads the Bing daily photo; it never touches the form, and
+ the login works fine without any of it.
+-#}
+
+{% include("themes/" + theme + "/out_header_login") %}
+
+<!-- Login Page Start -->
+<div class="win-login">
+	<!-- Lock screen: full-screen clock, click or press any key to slide it away -->
+	<div id="lockscreen" class="win-lockscreen{% if (fuser): %} dismissed{% endif %}">
+		<div class="win-lock-clock">
+			<div class="win-lock-time" id="lock-time">--:--</div>
+			<div class="win-lock-date" id="lock-date"></div>
+		</div>
+		<div class="win-lock-hint">{{ _('Click or press any key to sign in') }}</div>
+		<div class="win-lock-credit" id="bing-credit"></div>
+	</div>
+
+	<!-- Login form: plain HTML, same fields as Argon (luci_username / luci_password) -->
+	<form method="post" action="{{ http.getenv("REQUEST_URI") }}" class="win-login-card{% if (fuser): %} show{% endif %}" id="login-form">
+		<div class="win-login-avatar">
+			<svg viewBox="0 0 24 24" width="52" height="52" fill="#fff"><path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-3.3 0-8 1.7-8 5v1h16v-1c0-3.3-4.7-5-8-5z"/></svg>
+		</div>
+		<div class="win-login-user">{{ entityencode(duser ?? 'root', true) }}</div>
+		<div class="win-login-pass">
+			<input name="luci_password" id="luci_password" type="password" autocomplete="current-password" placeholder="{{ _('Password') }}" aria-label="{{ _('Password') }}">
+			<button type="submit" title="{{ _('Log in') }}" aria-label="{{ _('Log in') }}">&#8594;</button>
+		</div>
+		<input type="hidden" name="luci_username" value="{{ entityencode(duser ?? 'root', true) }}">
+		{% if (fuser): %}
+		<div class="win-login-error">
+			{{ _('Invalid username and/or password! Please try again.') }}
+		</div>
+		{% endif %}
+		<div class="win-login-hint">{{ _('Press Enter to sign in') }}</div>
+	</form>
+
+	<noscript><style>#lockscreen { display: none !important; } .win-login-card { opacity: 1 !important; transform: none !important; }</style></noscript>
+	<script>
+	(function () {
+		/* lock-screen clock + slide-away animation only;
+		   the login form above is plain HTML and works without this. */
+		var lock = document.getElementById('lockscreen');
+		var form = document.getElementById('login-form');
+		var pass = document.getElementById('luci_password');
+
+		function tick() {
+			var now = new Date();
+			var t = document.getElementById('lock-time');
+			var d = document.getElementById('lock-date');
+			if (t)
+				t.textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+			if (d)
+				d.textContent = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+		}
+		tick();
+		setInterval(tick, 10000);
+
+		function dismiss() {
+			if (!lock || lock.classList.contains('dismissed'))
+				return;
+			lock.classList.add('dismissed');
+			if (form)
+				form.classList.add('show');
+			if (pass)
+				pass.focus();
+		}
+
+		if (lock) {
+			lock.addEventListener('click', dismiss);
+			document.addEventListener('keydown', dismiss);
+			/* login failed: server already rendered the lock screen
+			   dismissed, so the error is visible right away. */
+			if (lock.classList.contains('dismissed')) {
+				if (form)
+					form.classList.add('show');
+				if (pass)
+					pass.focus();
+			}
+		}
+
+		/* Bing daily photo for the lock screen (Windows Spotlight
+		 * style). Bing's own HPImageArchive.aspx has no CORS headers
+		 * and ignores the callback parameter, so it cannot be used
+		 * from the browser; the biturl.top mirror returns the same
+		 * image + copyright with Access-Control-Allow-Origin: *,
+		 * so fetch works. Any failure here just keeps the Bloom
+		 * gradient - the login page never depends on this. */
+		(function bingDaily() {
+			var BING_KEY = 'win11-bing-daily';
+			var BING_API = 'https://bing.biturl.top/?resolution=1920&format=json&index=0&mkt=zh-CN';
+			var credit = document.getElementById('bing-credit');
+
+			function apply(info) {
+				if (!lock || !info || !info.url)
+					return;
+				lock.style.setProperty('--win-lock-bg', 'url("' + info.url.replace(/"/g, '%22') + '")');
+				if (credit)
+					credit.textContent = info.copyright || '';
+			}
+
+			try {
+				var cached = JSON.parse(localStorage.getItem(BING_KEY) || 'null');
+				if (cached && cached.url)
+					apply(cached);
+			} catch (e) { /* bad cache: ignore, fetch fresh below */ }
+
+			if (typeof fetch !== 'function')
+				return;
+
+			var ctrl = null;
+			try { ctrl = new AbortController(); } catch (e) { /* old browser: no abort */ }
+			var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 8000);
+
+			fetch(BING_API, ctrl ? { signal: ctrl.signal } : undefined).then(function (r) {
+				if (!r.ok)
+					throw new Error('bing http ' + r.status);
+				return r.json();
+			}).then(function (d) {
+				clearTimeout(timer);
+				if (!d || !d.url)
+					return;
+				var info = { url: d.url, copyright: d.copyright || '' };
+				try { localStorage.setItem(BING_KEY, JSON.stringify(info)); } catch (e) {}
+				apply(info);
+			}).catch(function () {
+				clearTimeout(timer);
+				/* offline / API down: keep the Bloom gradient */
+			});
+		})();
+	})();
+	</script>
+
+{% include("themes/" + theme + "/footer_login") %}

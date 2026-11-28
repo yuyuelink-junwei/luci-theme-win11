@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YuyueLink | LuCI Win11 主题预览 v2</title>
+<style>
+/*__WIN11_CSS__*/
+
+/* demo-only: mock LuCI page content */
+.demo-page h2 { font-size: 17px; margin: 2px 0 12px; font-weight: 600; }
+.demo-page table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.demo-page td { padding: 7px 10px; border-bottom: 1px solid #eee; }
+.demo-page td:first-child { color: #666; width: 180px; }
+.demo-page .demo-btns { margin-top: 16px; display: flex; gap: 8px; flex-wrap: wrap; }
+.demo-page .demo-btns button {
+	height: 30px; padding: 0 14px; border: 1px solid #ccc; border-radius: 4px;
+	background: #fff; font-size: 13px; cursor: pointer; font-family: inherit;
+}
+.demo-page .demo-btns button.primary { background: #0078d4; border-color: #0078d4; color: #fff; }
+.demo-page .demo-note { margin-top: 18px; font-size: 12px; color: #666; line-height: 1.7; }
+.demo-toast {
+	position: fixed; left: 50%; bottom: 64px; transform: translateX(-50%);
+	background: rgba(0,0,0,.8); color: #fff; font-size: 13px;
+	padding: 8px 16px; border-radius: 6px; z-index: 4000; display: none;
+}
+/* demo-only: the login overlay covers the whole preview page */
+#demo-login { position: fixed; inset: 0; z-index: 5000; }
+</style>
+</head>
+<body class="win11">
+
+<!-- v2 demo: lock screen first, click / press any key to reveal the login box -->
+<div class="win-login" id="demo-login">
+	<div id="lockscreen" class="win-lockscreen">
+		<div class="win-lock-clock">
+			<div class="win-lock-time" id="lock-time">--:--</div>
+			<div class="win-lock-date" id="lock-date"></div>
+		</div>
+		<div class="win-lock-hint">点一下或按任意键登录（演示）</div>
+		<div class="win-lock-credit" id="bing-credit"></div>
+	</div>
+	<form class="win-login-card" id="login-form" onsubmit="return demoLogin(event)">
+		<div class="win-login-avatar"><svg viewBox="0 0 24 24" width="52" height="52" fill="#fff"><path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-3.3 0-8 1.7-8 5v1h16v-1c0-3.3-4.7-5-8-5z"/></svg></div>
+		<div class="win-login-user">root</div>
+		<div class="win-login-pass">
+			<input type="password" id="luci_password" placeholder="密码" autocomplete="current-password">
+			<button type="submit" title="登录">&#8594;</button>
+		</div>
+		<div class="win-login-hint">演示：输入任意密码，点 &#8594; 或按回车进入桌面</div>
+	</form>
+	<footer class="win-login-footer"><div><a href="#" onclick="return false">Powered by LuCI</a><a href="#" onclick="return false">OpenWrt 25.12</a></div></footer>
+</div>
+
+<div id="desktop">
+	<div id="desktop-icons"></div>
+	<div id="win-window">
+		<div class="win-titlebar">
+			<span class="win-title-icon"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='3' y='3' width='8' height='8' rx='1' fill='%2300adef'/%3E%3Crect x='13' y='3' width='8' height='8' rx='1' fill='%2300adef'/%3E%3Crect x='3' y='13' width='8' height='8' rx='1' fill='%2300adef'/%3E%3Crect x='13' y='13' width='8' height='8' rx='1' fill='%2300adef'/%3E%3C/svg%3E" alt=""></span>
+			<span class="win-title-text" id="win-title-text">YuyueLink — 状态总览</span>
+			<span class="win-title-controls">
+				<button type="button" class="win-btn win-min" id="win-min" title="最小化">&#8211;</button>
+				<button type="button" class="win-btn win-max" id="win-max" title="最大化">&#9634;</button>
+				<button type="button" class="win-btn win-close" id="win-close" title="关闭">&#10005;</button>
+			</span>
+		</div>
+		<div id="tabmenu"><ul class="tabs"><li class="active"><a href="#" onclick="return false">总览</a></li><li><a href="#" onclick="return false">防火墙</a></li><li><a href="#" onclick="return false">路由</a></li></ul></div>
+		<div id="maincontent" class="container">
+			<div class="demo-page" id="demo-page"></div>
+		</div>
+	</div>
+</div>
+
+<div id="startmenu" hidden>
+	<div class="start-search"><input id="start-search" type="text" autocomplete="off" placeholder="输入要搜索的内容"></div>
+	<div class="start-section-label">已固定</div>
+	<div id="start-apps" class="start-apps"></div>
+	<div class="start-settings">
+		<button type="button" class="start-settings-btn" id="start-personalize">
+			<svg viewBox="0 0 24 24" width="18" height="18" fill="#0078d4"><path d="M12 3a9 9 0 0 0 0 18c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16a5 5 0 0 0 5-5c0-4.42-4.03-8-9-8zm-5.5 9c-.83 0-1.5-.67-1.5-1.5S5.67 9 6.5 9 8 9.67 8 10.5 7.33 12 6.5 12zm3-4C8.67 8 8 7.33 8 6.5S8.67 5 9.5 5s1.5.67 1.5 1.5S10.33 8 9.5 8zm5 0c-.83 0-1.5-.67-1.5-1.5S13.67 5 14.5 5s1.5.67 1.5 1.5S15.33 8 14.5 8zm3 4c-.83 0-1.5-.67-1.5-1.5S16.67 9 17.5 9s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg>
+			<span>个性化</span>
+		</button>
+	</div>
+	<div class="start-bottom">
+		<span class="start-user"><span class="start-avatar">R</span><span>root</span></span>
+		<span class="start-version">LuCI / OpenWrt 25.12</span>
+		<a class="start-power" href="#" onclick="return false" title="注销"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.3 6.3a8 8 0 1 0 11.4 0"/></svg></a>
+	</div>
+</div>
+
+<!-- v2 demo: submenu flyout, same markup as footer.ut -->
+<div id="win-submenu" class="win-submenu" hidden>
+	<div class="win-submenu-titlebar">
+		<span class="win-submenu-title" id="win-submenu-title"></span>
+		<button type="button" class="win-btn win-close" id="win-submenu-close" title="关闭">&#10005;</button>
+	</div>
+	<div class="win-submenu-list" id="win-submenu-list"></div>
+</div>
+
+<!-- demo: personalization panel, same markup as footer.ut -->
+<div id="win-personalize" class="win-personalize" hidden>
+	<div class="win-submenu-titlebar">
+		<span class="win-submenu-title">个性化</span>
+		<button type="button" class="win-btn win-close" id="win-personalize-close" title="关闭">&#10005;</button>
+	</div>
+	<div class="win-personalize-body">
+		<div class="wp-label">壁纸</div>
+		<div class="wp-presets" id="wp-presets"></div>
+		<div class="wp-label">自定义图片链接</div>
+		<div class="wp-row">
+			<input id="wp-url" type="text" autocomplete="off" placeholder="https://example.com/wallpaper.jpg">
+			<button type="button" id="wp-url-apply" class="primary">应用</button>
+		</div>
+		<div class="wp-label">上传本地图片</div>
+		<div class="wp-row">
+			<label class="wp-upload-btn" for="wp-file">选择图片…</label>
+			<input id="wp-file" type="file" accept="image/*" hidden>
+			<span class="wp-file-name" id="wp-file-name"></span>
+		</div>
+		<div class="wp-error" id="wp-error" hidden></div>
+		<div class="wp-row wp-actions">
+			<button type="button" id="wp-restore">恢复默认</button>
+		</div>
+		<div class="wp-note">真机上壁纸设置会同步保存到路由器，换浏览器、换设备打开也一样；预览里只保存在当前浏览器。</div>
+	</div>
+</div>
+
+<!-- demo: desktop right-click menu -->
+<!-- demo: desktop right-click menu, built fresh by JS like win11.js -->
+<div id="win-context-menu" class="win-context-menu" hidden></div>
+
+<div id="taskbar">
+	<button type="button" id="start-btn" title="开始"><svg viewBox="0 0 24 24" width="22" height="22"><rect x="3" y="3" width="8" height="8" rx="1" fill="#00adef"/><rect x="13" y="3" width="8" height="8" rx="1" fill="#00adef"/><rect x="3" y="13" width="8" height="8" rx="1" fill="#00adef"/><rect x="13" y="13" width="8" height="8" rx="1" fill="#00adef"/></svg></button>
+	<div class="taskbar-search"><input id="taskbar-search" type="text" autocomplete="off" placeholder="搜索"></div>
+	<div id="taskbar-apps"></div>
+	<div class="taskbar-tray">
+		<div id="indicators"></div>
+		<button type="button" id="win-clock"><span id="clock-time">--:--</span><span id="clock-date"></span></button>
+		<button type="button" id="show-desktop" title="显示桌面"></button>
+	</div>
+</div>
+<div class="demo-toast" id="demo-toast"></div>
+
+<script>
+(function () {
+	'use strict';
+	/* menu data mirrors the real theme: sections with sub-pages,
+	 * exactly what menu-win11.js gets from ui.menu.load() */
+	var APPS = [
+		{ name: 'status', title: '状态',
+			children: [{ name: 'overview', title: '总览' }, { name: 'firewall', title: '防火墙' }, { name: 'routes', title: '路由' }, { name: 'processes', title: '进程' }] },
+		{ name: 'system', title: '系统',
+			children: [{ name: 'system', title: '系统' }, { name: 'admin', title: '管理权' }, { name: 'packages', title: '软件包' }, { name: 'startup', title: '启动项' }, { name: 'crontab', title: '计划任务' }, { name: 'ttyd', title: '终端' }] },
+		{ name: 'network', title: '网络',
+			children: [{ name: 'interfaces', title: '接口' }, { name: 'wireless', title: '无线' }, { name: 'dhcp', title: 'DHCP/DNS' }, { name: 'firewall', title: '防火墙' }] },
+		{ name: 'services', title: '服务',
+			children: [{ name: 'openclash', title: 'OpenClash' }, { name: 'ddns', title: '动态 DNS' }, { name: 'netdata', title: 'Netdata' }, { name: 'wireguard', title: 'WireGuard' }, { name: 'crontab', title: '计划任务' }] },
+	{ name: 'docker', title: 'Docker',
+		children: [{ name: 'containers', title: '容器' }, { name: 'images', title: '镜像' }] },
+		{ name: 'vpn', title: 'VPN',
+			children: [] }
+	];
+	var PAGES = {
+		status: ['状态总览', [['主机名', 'YuyueLink'], ['型号', 'x86_64 Generic'], ['固件版本', 'OpenWrt 25.12'], ['内核版本', '6.18.65'], ['本地时间', new Date().toLocaleString()], ['运行时间', '3小时 12分钟'], ['平均负载', '0.42, 0.38, 0.31']]],
+		system: ['系统', [['主机名', 'YuyueLink'], ['时区', 'Asia/Shanghai'], ['语言', '简体中文'], ['root 密码', '已设置'], ['SSH', '已启用'], ['日志大小', '128 KB']]],
+		network: ['网络', [['接口', 'lan / wan / wan6'], ['LAN 地址', '192.168.1.1'], ['WAN 地址', '100.64.0.23'], ['DNS', '223.5.5.5'], ['无线', '未启用'], ['防火墙', '运行中']]],
+		services: ['服务', [['OpenClash', '运行中'], ['Netdata', '运行中'], ['WireGuard', '已配置'], ['计划任务', '3 条']]],
+		docker: ['Docker', [['容器', '2 个运行中'], ['镜像', '5 个'], ['存储驱动', 'overlay2'], ['版本', '29.6.1']]],
+		vpn: ['VPN', [['WireGuard 接口', 'wg0'], ['对端', '1 个'], ['握手', '2 分钟前'], ['传输', '↑ 12 MB / ↓ 48 MB']]]
+	};
+	var current = 'status';
+	/* shared icons - same data as win11.js (see there for the note) */
+	var WIN11_ICONS = {
+		'activity': { c: '#0078d4', s: '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>' },
+		'gauge': { c: '#0078d4', s: '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>' },
+		'settings': { c: '#5b5fc7', s: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/><path d="M20 12h2.5M17.7 17.7l1.8 1.8M12 20v2.5M6.3 17.7l-1.8 1.8M4 12H1.5M6.3 6.3L4.5 4.5M12 4V1.5M17.7 6.3l1.8-1.8"/>' },
+		'globe': { c: '#0a7cff', s: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>' },
+		'layout-grid': { c: '#7b61ff', s: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/>' },
+		'lock': { c: '#107c10', s: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>' },
+		'shield': { c: '#d83b01', s: '<path d="M12 2 4 5v6c0 5.2 3.4 9.8 8 11 4.6-1.2 8-5.8 8-11V5l-8-3z"/>' },
+		'shield-check': { c: '#107c10', s: '<path d="M12 2 4 5v6c0 5.2 3.4 9.8 8 11 4.6-1.2 8-5.8 8-11V5l-8-3z"/><path d="m9 12 2 2 4-4"/>' },
+		'server': { c: '#0a7cff', s: '<rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><path d="M6 6h.01"/><path d="M6 18h.01"/>' },
+		'container': { c: '#0a7cff', s: '<rect x="2" y="6" width="20" height="12" rx="1"/><path d="M7 6v12"/><path d="M12 6v12"/><path d="M17 6v12"/>' },
+		'terminal': { c: '#107c10', s: '<polyline points="4 17 10 11 4 5"/><path d="M12 19h8"/>' },
+		'zap': { c: '#d83b01', s: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>' },
+		'chart-line': { c: '#0078d4', s: '<path d="M3 3v18h18"/><polyline points="7 15 11 10 14 13 20 6"/>' },
+		'refresh-cw': { c: '#0078d4', s: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>' },
+		'wifi': { c: '#0a7cff', s: '<path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1" fill="currentColor" stroke="none"/>' },
+		'folder': { c: '#c08a2d', s: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>' },
+		'download': { c: '#0078d4', s: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><path d="M12 15V3"/>' },
+		'package': { c: '#0078d4', s: '<path d="M21 8 12 3 3 8v8l9 5 9-5Z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/>' },
+		'users': { c: '#5b5fc7', s: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>' },
+		'power': { c: '#c42b1c', s: '<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/>' },
+		'save': { c: '#0078d4', s: '<path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/>' },
+		'log-out': { c: '#c42b1c', s: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><path d="M21 12H9"/>' },
+		'network': { c: '#0a7cff', s: '<rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/>' },
+		'palette': { c: '#0078d4', s: '<path d="M12 3a9 9 0 1 0 0 18c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16a5 5 0 0 0 5-5c0-4.42-4.03-8-9-8z"/><circle cx="6.5" cy="11.5" r="1" fill="currentColor" stroke="none"/><circle cx="9.5" cy="7.5" r="1" fill="currentColor" stroke="none"/><circle cx="14.5" cy="7.5" r="1" fill="currentColor" stroke="none"/>' }
+	};
+
+	/* LuCI menu node name -> icon key. Unknown nodes fall back to
+	 * the generic 'package' box, never a blank square. */
+	var ICON_BY_NODE = {
+		'status': 'activity', 'overview': 'gauge',
+		'system': 'settings', 'admin': 'settings',
+		'network': 'globe', 'interfaces': 'network',
+		'wireless': 'wifi', 'firewall': 'shield',
+		'dhcp': 'network', 'routes': 'network',
+		'switch': 'network', 'diagnostics': 'activity',
+		'services': 'layout-grid', 'vpn': 'lock',
+		'wireguard': 'lock', 'openvpn': 'lock',
+		'docker': 'container', 'openclash': 'zap',
+		'ttyd': 'terminal', 'netdata': 'chart-line',
+		'ddns': 'refresh-cw', 'samba': 'folder',
+		'transmission': 'download', 'adguardhome': 'shield-check',
+		'upnp': 'network', 'packages': 'package',
+		'users': 'users', 'reboot': 'power',
+		'backup': 'save', 'flash': 'save',
+		'logout': 'log-out', 'processes': 'gauge',
+		'startup': 'power', 'crontab': 'refresh-cw',
+		'zerotier': 'globe', 'sqm': 'gauge',
+		'statistics': 'chart-line', 'realtime': 'activity',
+		'filebrowser': 'folder'
+	};
+
+	function iconForKey(key) {
+		var def = WIN11_ICONS[key] || WIN11_ICONS.package;
+		return '<svg viewBox="0 0 24 24" fill="none" stroke="' + def.c + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + def.s + '</svg>';
+	}
+
+	function iconFor(name) {
+		var key = ICON_BY_NODE[name] || (WIN11_ICONS[name] ? name : 'package');
+		return iconForKey(key);
+	}
+
+	/* shared by menu-win11.js (desktop / Start / submenu / taskbar)
+	 * and by the context menu below */
+	window.__win11Icon = iconFor;
+	window.__win11IconKey = iconForKey;
+	function openPage(name) {
+		current = name;
+		var p = PAGES[name];
+		document.getElementById('win-title-text').textContent = 'YuyueLink — ' + p[0];
+		var rows = p[1].map(function (r) { return '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td></tr>'; }).join('');
+		document.getElementById('demo-page').innerHTML =
+			'<h2>' + p[0] + '</h2><table>' + rows + '</table>' +
+			'<div class="demo-btns"><button class="primary" onclick="toast(\'演示页：按钮不执行操作\')">保存并应用</button>' +
+			'<button onclick="toast(\'演示页：按钮不执行操作\')">刷新</button>' +
+			'<button onclick="showLock()">锁屏演示</button></div>' +
+			'<p class="demo-note">新功能：锁屏背景是 Bing 每日图片（右下角有图片说明，没网时回退 Bloom 渐变）；桌面点右键或开始菜单里的“个性化”可以换壁纸：预设、必应每日图、图片链接、上传本地图片都行，设置在真机上同步保存到路由器，预览里只保存在当前浏览器。</p>';
+		document.querySelectorAll('#taskbar-apps .task-app').forEach(function (el) {
+			el.classList.toggle('active', el.getAttribute('data-name') === name);
+		});
+		restore();
+	}
+	function openChild(app, child) {
+		current = app.name;
+		document.getElementById('win-title-text').textContent = 'YuyueLink — ' + app.title + ' — ' + child.title;
+		document.getElementById('demo-page').innerHTML =
+			'<h2>' + app.title + ' — ' + child.title + '</h2><table>' +
+			'<tr><td>页面</td><td>' + child.title + '</td></tr>' +
+			'<tr><td>演示说明</td><td>真实路由器上这里是“' + child.title + '”的设置页；演示页不执行操作</td></tr></table>' +
+			'<div class="demo-btns"><button class="primary" onclick="toast(\'演示页：按钮不执行操作\')">保存并应用</button>' +
+			'<button onclick="toast(\'演示页：按钮不执行操作\')">刷新</button>' +
+			'<button onclick="showLock()">锁屏演示</button></div>' +
+			'<p class="demo-note">这是从“' + app.title + '”的二级菜单里点进来的子页面。</p>';
+		document.querySelectorAll('#taskbar-apps .task-app').forEach(function (el) {
+			el.classList.toggle('active', el.getAttribute('data-name') === app.name);
+		});
+		restore();
+	}
+	function toast(msg) {
+		var t = document.getElementById('demo-toast');
+		t.textContent = msg;
+		t.style.display = 'block';
+		setTimeout(function () { t.style.display = 'none'; }, 1800);
+	}
+	window.toast = toast;
+
+	/* ---- v2 demo: submenu flyout, mirrors menu-win11.js ---- */
+	function closeSubmenuOnOutsideClick(ev) {
+		var panel = document.getElementById('win-submenu');
+		if (!panel || panel.hidden) return;
+		if (panel.contains(ev.target)) return;
+		panel.hidden = true;
+		document.removeEventListener('click', closeSubmenuOnOutsideClick);
+	}
+	function closeSubmenu() {
+		var panel = document.getElementById('win-submenu');
+		if (!panel || panel.hidden) return;
+		panel.hidden = true;
+		document.removeEventListener('click', closeSubmenuOnOutsideClick);
+	}
+	function openSubmenu(app) {
+		var panel = document.getElementById('win-submenu');
+		closeSubmenu();
+		document.getElementById('win-submenu-title').textContent = app.title;
+		var list = document.getElementById('win-submenu-list');
+		list.innerHTML = '';
+		app.children.forEach(function (child) {
+			var a = document.createElement('a');
+			a.className = 'win-submenu-item'; a.href = '#';
+			a.innerHTML = '<span class="win-submenu-item-img">' + iconFor(child.name) + '</span><span>' + child.title + '</span>';
+			a.addEventListener('click', function (ev) { ev.preventDefault(); closeSubmenu(); openChild(app, child); });
+			list.appendChild(a);
+		});
+		panel.hidden = false;
+		setTimeout(function () { document.addEventListener('click', closeSubmenuOnOutsideClick); }, 0);
+	}
+	document.getElementById('win-submenu-close').addEventListener('click', closeSubmenu);
+	document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') closeSubmenu(); });
+
+	var desk = document.getElementById('desktop-icons');
+	APPS.forEach(function (app) {
+		var hasChildren = app.children.length > 0;
+		var b = document.createElement('button');
+		b.type = 'button'; b.className = 'desk-icon' + (hasChildren ? ' has-submenu' : ''); b.title = app.title;
+		b.innerHTML = iconFor(app.name) + '<span>' + app.title + '</span>';
+		b.addEventListener('click', function () {
+			if (hasChildren) {
+				desk.querySelectorAll('.desk-icon').forEach(function (el) { el.classList.remove('selected'); });
+				b.classList.add('selected');
+				openSubmenu(app);
+			} else if (b.classList.contains('selected')) openPage(app.name);
+			else { desk.querySelectorAll('.desk-icon').forEach(function (el) { el.classList.remove('selected'); }); b.classList.add('selected'); }
+		});
+		b.addEventListener('dblclick', function () { openPage(app.name); });
+		desk.appendChild(b);
+	});
+	var startBox = document.getElementById('start-apps');
+	APPS.forEach(function (app) {
+		var hasChildren = app.children.length > 0;
+		var a = document.createElement('a');
+		a.className = 'start-app' + (hasChildren ? ' has-submenu' : ''); a.href = '#'; a.setAttribute('data-title', app.title);
+		a.innerHTML = iconFor(app.name) + '<span>' + app.title + '</span>';
+		a.addEventListener('click', function (ev) {
+			ev.preventDefault();
+			if (hasChildren) { closeStart(); openSubmenu(app); }
+			else { closeStart(); openPage(app.name); }
+		});
+		startBox.appendChild(a);
+	});
+	var taskBox = document.getElementById('taskbar-apps');
+	APPS.forEach(function (app) {
+		var hasChildren = app.children.length > 0;
+		var a = document.createElement('a');
+		a.className = 'task-app running' + (app.name === current ? ' active' : '');
+		a.href = '#'; a.title = app.title; a.setAttribute('data-name', app.name);
+		a.innerHTML = iconFor(app.name);
+		a.addEventListener('click', function (ev) {
+			ev.preventDefault();
+			if (hasChildren) openSubmenu(app);
+			else openPage(app.name);
+		});
+		taskBox.appendChild(a);
+	});
+	var win = document.getElementById('win-window');
+	function restore() { win.classList.remove('minimized'); }
+	document.getElementById('win-min').addEventListener('click', function () { win.classList.add('minimized'); });
+	document.getElementById('win-close').addEventListener('click', function () { win.classList.add('minimized'); });
+	document.getElementById('win-max').addEventListener('click', function () { win.classList.toggle('maximized'); });
+	document.getElementById('show-desktop').addEventListener('click', function () { win.classList.add('minimized'); });
+	var startBtn = document.getElementById('start-btn'), startMenu = document.getElementById('startmenu');
+	function closeStart() { startMenu.hidden = true; startBtn.classList.remove('open'); }
+	window.__win11CloseStart = closeStart;
+	startBtn.addEventListener('click', function (ev) {
+		ev.stopPropagation();
+		if (startMenu.hidden) { startMenu.hidden = false; startBtn.classList.add('open'); document.getElementById('start-search').focus(); }
+		else closeStart();
+	});
+	/* outside-click closes the Start menu - but NOT a click on the
+	 * taskbar search box: its focus handler opens the menu in the
+	 * same gesture, and without this exclusion the click closed it
+	 * at once, so it only showed while the mouse button was held. */
+	var taskSearch = document.getElementById('taskbar-search');
+	document.addEventListener('click', function (ev) {
+		if (!startMenu.hidden && !startMenu.contains(ev.target) && ev.target !== startBtn && !startBtn.contains(ev.target) && ev.target !== taskSearch) closeStart();
+	});
+	document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') closeStart(); });
+	document.getElementById('taskbar-search').addEventListener('focus', function () {
+		if (startMenu.hidden) { startMenu.hidden = false; startBtn.classList.add('open'); }
+		document.getElementById('start-search').focus();
+	});
+	document.getElementById('start-search').addEventListener('input', function () {
+		var q = this.value.trim().toLowerCase(), visible = 0;
+		document.querySelectorAll('#start-apps .start-app').forEach(function (app) {
+			var hit = !q || (app.getAttribute('data-title') || '').toLowerCase().indexOf(q) !== -1;
+			app.classList.toggle('no-match', !hit);
+			if (hit) visible++;
+		});
+		var empty = document.querySelector('#start-apps .start-empty');
+		if (empty) empty.remove();
+		if (visible === 0) {
+			var div = document.createElement('div');
+			div.className = 'start-empty'; div.textContent = '没有找到应用';
+			startBox.appendChild(div);
+		}
+	});
+	function tick() {
+		var now = new Date();
+		document.getElementById('clock-time').textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+		document.getElementById('clock-date').textContent = now.toLocaleDateString([], { month: 'numeric', day: 'numeric', weekday: 'short' });
+		var lt = document.getElementById('lock-time');
+		var ld = document.getElementById('lock-date');
+		if (lt) lt.textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+		if (ld) ld.textContent = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+	}
+	tick(); setInterval(tick, 10000);
+
+	/* ---- v2 demo: lock screen, mirrors sysauth.ut ---- */
+	var lock = document.getElementById('lockscreen');
+	var loginForm = document.getElementById('login-form');
+	var demoLoginBox = document.getElementById('demo-login');
+	function dismissLock() {
+		if (!lock || lock.classList.contains('dismissed')) return;
+		lock.classList.add('dismissed');
+		if (loginForm) loginForm.classList.add('show');
+		var pass = document.getElementById('luci_password');
+		if (pass) pass.focus();
+	}
+	if (lock) {
+		lock.addEventListener('click', dismissLock);
+		document.addEventListener('keydown', function (ev) {
+			if (demoLoginBox.style.display !== 'none') dismissLock();
+		});
+	}
+	function demoLogin(ev) {
+		ev.preventDefault();
+		demoLoginBox.style.display = 'none';
+		toast('演示：已登录，欢迎回来');
+		return false;
+	}
+	window.demoLogin = demoLogin;
+	function showLock() {
+		demoLoginBox.style.display = '';
+		lock.classList.remove('dismissed');
+		if (loginForm) loginForm.classList.remove('show');
+		applyBingCached();
+	}
+	window.showLock = showLock;
+
+	/* ---- demo: Bing daily photo on the lock screen, mirrors sysauth.ut ----
+	 * Bing's own API has no CORS headers and ignores the callback param,
+	 * so the browser cannot use it directly; biturl.top returns the same
+	 * image + copyright with Access-Control-Allow-Origin: *. Any failure
+	 * just keeps the Bloom gradient. */
+	var BING_KEY = 'win11-bing-daily';
+	var BING_API = 'https://bing.biturl.top/?resolution=1920&format=json&index=0&mkt=zh-CN';
+	function applyBingCached() {
+		try {
+			var cached = JSON.parse(localStorage.getItem(BING_KEY) || 'null');
+			if (cached && cached.url) applyBing(cached);
+		} catch (e) { /* bad cache: ignore */ }
+	}
+	function applyBing(info) {
+		if (!lock || !info || !info.url) return;
+		lock.style.setProperty('--win-lock-bg', 'url("' + info.url.replace(/"/g, '%22') + '")');
+		var credit = document.getElementById('bing-credit');
+		if (credit) credit.textContent = info.copyright || '';
+	}
+	applyBingCached();
+	if (typeof fetch === 'function') {
+		var bingCtrl = null;
+		try { bingCtrl = new AbortController(); } catch (e) {}
+		var bingTimer = setTimeout(function () { if (bingCtrl) bingCtrl.abort(); }, 8000);
+		fetch(BING_API, bingCtrl ? { signal: bingCtrl.signal } : undefined).then(function (r) {
+			if (!r.ok) throw new Error('bing http ' + r.status);
+			return r.json();
+		}).then(function (d) {
+			clearTimeout(bingTimer);
+			if (!d || !d.url) return;
+			var info = { url: d.url, copyright: d.copyright || '' };
+			try { localStorage.setItem(BING_KEY, JSON.stringify(info)); } catch (e) {}
+			applyBing(info);
+		}).catch(function () { clearTimeout(bingTimer); });
+	}
+
+	/* ---- demo: wallpaper / personalization, mirrors win11.js ----
+	 * Preview has no rpcd, so this demo keeps the localStorage-only
+	 * behaviour; on a real router the same actions sync to the
+	 * router via the luci.win11 rpcd object. 'win11-wallpaper' holds
+	 * { type, value }, uploads are resized and stored under
+	 * 'win11-wallpaper-custom'. */
+	var WALL_KEY = 'win11-wallpaper';
+	var WALL_CUSTOM_KEY = 'win11-wallpaper-custom';
+	var BLOOM_CSS =
+		'radial-gradient(1100px 620px at 72% 18%, rgba(76, 194, 255, .75), rgba(76, 194, 255, 0) 62%), ' +
+		'radial-gradient(900px 600px at 18% 82%, rgba(123, 97, 255, .65), rgba(123, 97, 255, 0) 62%), ' +
+		'radial-gradient(720px 520px at 88% 86%, rgba(255, 122, 217, .45), rgba(255, 122, 217, 0) 60%), ' +
+		'radial-gradient(600px 420px at 30% 12%, rgba(0, 173, 239, .55), rgba(0, 173, 239, 0) 65%), ' +
+		'linear-gradient(135deg, #0a4fd6 0%, #0a6cff 46%, #2f7bff 100%)';
+	var WALL_PRESETS = {
+		'default': { label: '默认', css: null, thumb: '__WALLPAPER_DEFAULT_DATA_URI__' },
+		'bloom': { label: 'Bloom', css: BLOOM_CSS },
+		'bing': { label: '必应每日图片', css: null },
+		'gradient-blue': { label: '深蓝', css: 'radial-gradient(900px 500px at 80% 10%, rgba(56, 189, 248, .55), rgba(56, 189, 248, 0) 60%), radial-gradient(700px 500px at 10% 90%, rgba(29, 78, 216, .6), rgba(29, 78, 216, 0) 62%), linear-gradient(135deg, #082a5e 0%, #0b3d91 55%, #0e4fd8 100%)' },
+		'gradient-purple': { label: '深紫', css: 'radial-gradient(900px 500px at 78% 12%, rgba(192, 132, 252, .55), rgba(192, 132, 252, 0) 60%), radial-gradient(700px 500px at 12% 88%, rgba(126, 34, 206, .6), rgba(126, 34, 206, 0) 62%), linear-gradient(135deg, #2b0a4d 0%, #5b21b6 55%, #7c3aed 100%)' },
+		'gradient-green': { label: '墨绿', css: 'radial-gradient(900px 500px at 80% 10%, rgba(52, 211, 153, .5), rgba(52, 211, 153, 0) 60%), radial-gradient(700px 500px at 10% 90%, rgba(4, 120, 87, .6), rgba(4, 120, 87, 0) 62%), linear-gradient(135deg, #052e22 0%, #065f46 55%, #047857 100%)' }
+	};
+	var WALL_LEGACY = { 'preset-bloom': 'bloom', 'preset-blue': 'gradient-blue', 'preset-purple': 'gradient-purple', 'preset-green': 'gradient-green' };
+	var bingInflight = null;
+	function getBingCached() {
+		try {
+			var c = JSON.parse(localStorage.getItem(BING_KEY) || 'null');
+			return (c && c.url) ? c : null;
+		} catch (e) { return null; }
+	}
+	function fetchBingDaily() {
+		if (bingInflight) return bingInflight;
+		bingInflight = new Promise(function (resolve, reject) {
+			if (typeof fetch !== 'function') { reject(new Error('no fetch')); return; }
+			var ctrl = null;
+			try { ctrl = new AbortController(); } catch (e) {}
+			var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 8000);
+			fetch(BING_API, ctrl ? { signal: ctrl.signal } : undefined).then(function (r) {
+				if (!r.ok) throw new Error('bing http ' + r.status);
+				return r.json();
+			}).then(function (d) {
+				clearTimeout(timer);
+				if (!d || !d.url) throw new Error('bing no url');
+				var info = { url: d.url, copyright: d.copyright || '' };
+				try { localStorage.setItem(BING_KEY, JSON.stringify(info)); } catch (e) {}
+				resolve(info);
+			}).catch(function (err) { clearTimeout(timer); reject(err); });
+		});
+		bingInflight.then(function () { bingInflight = null; }, function () { bingInflight = null; });
+		return bingInflight;
+	}
+	function setWallpaperVar(value) {
+		if (value) document.documentElement.style.setProperty('--win-wallpaper', value);
+		else document.documentElement.style.removeProperty('--win-wallpaper');
+	}
+	function applyWallpaper(setting) {
+		if (!setting) setting = { type: 'default' };
+		if (setting.type === 'default') setWallpaperVar(null);
+		else if (WALL_PRESETS[setting.type] && WALL_PRESETS[setting.type].css) setWallpaperVar(WALL_PRESETS[setting.type].css);
+		else if (setting.type === 'bing') {
+			var cached = getBingCached();
+			if (cached) setWallpaperVar('url("' + cached.url.replace(/"/g, '%22') + '")');
+			else fetchBingDaily().then(function (info) {
+				setWallpaperVar('url("' + info.url.replace(/"/g, '%22') + '")');
+			}).catch(function () { setWallpaperVar(null); });
+		}
+		else if (setting.type === 'url' && setting.value) setWallpaperVar('url("' + String(setting.value).replace(/"/g, '%22') + '")');
+		else if (setting.type === 'upload') {
+			var data = null;
+			try { data = localStorage.getItem(WALL_CUSTOM_KEY); } catch (e) {}
+			if (data) setWallpaperVar('url("' + data + '")');
+			else setWallpaperVar(null);
+		} else setWallpaperVar(null);
+		markActivePreset(setting);
+	}
+	function loadWallpaperSetting() {
+		try {
+			var s = JSON.parse(localStorage.getItem(WALL_KEY) || 'null');
+			if (s && s.type) {
+				if (WALL_LEGACY[s.type]) s.type = WALL_LEGACY[s.type];
+				if (s.type === 'default' || s.type === 'bloom' || s.type === 'bing' || s.type === 'gradient-blue' || s.type === 'gradient-purple' || s.type === 'gradient-green' || s.type === 'url' || s.type === 'upload') return s;
+			}
+		} catch (e) {}
+		return { type: 'default' };
+	}
+	function saveWallpaperSetting(s) {
+		try { localStorage.setItem(WALL_KEY, JSON.stringify(s)); } catch (e) {}
+		applyWallpaper(s);
+	}
+	function markActivePreset(setting) {
+		document.querySelectorAll('#wp-presets .wp-preset').forEach(function (el) {
+			el.classList.toggle('active', el.getAttribute('data-type') === (setting && setting.type));
+		});
+	}
+	function showWpError(msg) {
+		var el = document.getElementById('wp-error');
+		if (el) { el.textContent = msg; el.hidden = false; }
+	}
+	function hideWpError() {
+		var el = document.getElementById('wp-error');
+		if (el) el.hidden = true;
+	}
+	function buildPresets() {
+		var box = document.getElementById('wp-presets');
+		if (!box || box.children.length) return;
+		Object.keys(WALL_PRESETS).forEach(function (key) {
+			var p = WALL_PRESETS[key];
+			var b = document.createElement('button');
+			b.type = 'button';
+			b.className = 'wp-preset';
+			b.setAttribute('data-type', key);
+			if (key === 'default' && p.thumb) b.style.backgroundImage = 'url("' + p.thumb + '")';
+			else if (p.css) b.style.backgroundImage = p.css;
+			else {
+				var cached = getBingCached();
+				if (cached) b.style.backgroundImage = 'url("' + cached.url.replace(/"/g, '%22') + '")';
+				else b.style.backgroundImage = 'linear-gradient(135deg, #0a5cff 0%, #00adef 60%, #7b61ff 100%)';
+			}
+			var label = document.createElement('span');
+			label.textContent = p.label;
+			b.appendChild(label);
+			b.addEventListener('click', function () {
+				hideWpError();
+				saveWallpaperSetting({ type: key });
+				if (key === 'bing' && !getBingCached()) {
+					fetchBingDaily().then(function () {
+						applyWallpaper({ type: 'bing' });
+						b.style.backgroundImage = 'url("' + getBingCached().url.replace(/"/g, '%22') + '")';
+					}).catch(function () {
+						showWpError('必应每日图片暂时无法加载（网络或接口问题），已恢复默认壁纸');
+					});
+				}
+			});
+			box.appendChild(b);
+		});
+		markActivePreset(loadWallpaperSetting());
+	}
+	function openPersonalize() {
+		var panel = document.getElementById('win-personalize');
+		if (!panel) return;
+		buildPresets();
+		var input = document.getElementById('wp-url');
+		if (input) {
+			var s = loadWallpaperSetting();
+			input.value = (s.type === 'url' && s.value) ? s.value : '';
+		}
+		hideWpError();
+		panel.hidden = false;
+		closeStart();
+		closeCtxMenu();
+	}
+	function closePersonalize() {
+		var panel = document.getElementById('win-personalize');
+		if (panel) panel.hidden = true;
+	}
+	function applyCustomUrl() {
+		var input = document.getElementById('wp-url');
+		if (!input) return;
+		var url = input.value.trim();
+		if (!url) { showWpError('请先输入图片链接'); return; }
+		if (!/^https?:\/\//i.test(url)) { showWpError('链接要以 http:// 或 https:// 开头'); return; }
+		var done = false;
+		var img = new Image();
+		var timer = setTimeout(function () {
+			if (!done) { done = true; showWpError('图片加载超时，请检查链接是否正确'); }
+		}, 10000);
+		img.onload = function () {
+			if (done) return;
+			done = true; clearTimeout(timer); hideWpError();
+			saveWallpaperSetting({ type: 'url', value: url });
+		};
+		img.onerror = function () {
+			if (done) return;
+			done = true; clearTimeout(timer);
+			showWpError('图片加载失败，请检查链接是否正确、网站是否允许引用');
+		};
+		img.src = url;
+	}
+	function handleUpload(file) {
+		if (!file) return;
+		if (file.type.indexOf('image/') !== 0) { showWpError('请选择图片文件'); return; }
+		var nameEl = document.getElementById('wp-file-name');
+		if (nameEl) nameEl.textContent = file.name;
+		var reader = new FileReader();
+		reader.onload = function () {
+			var img = new Image();
+			img.onload = function () {
+				var max = 1920, w = img.naturalWidth, h = img.naturalHeight;
+				var scale = Math.min(1, max / Math.max(w, h));
+				var cv = document.createElement('canvas');
+				cv.width = Math.max(1, Math.round(w * scale));
+				cv.height = Math.max(1, Math.round(h * scale));
+				cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+				var dataUrl;
+				try { dataUrl = cv.toDataURL('image/jpeg', 0.8); }
+				catch (e) { showWpError('图片处理失败，请换一张图片'); return; }
+				try { localStorage.setItem(WALL_CUSTOM_KEY, dataUrl); }
+				catch (e) { showWpError('图片太大，浏览器存不下，请改用图片链接方式'); return; }
+				hideWpError();
+				saveWallpaperSetting({ type: 'upload' });
+			};
+			img.onerror = function () { showWpError('图片读取失败，请换一张图片'); };
+			img.src = reader.result;
+		};
+		reader.onerror = function () { showWpError('文件读取失败'); };
+		reader.readAsDataURL(file);
+	}
+	function restoreDefault() {
+		try { localStorage.removeItem(WALL_KEY); } catch (e) {}
+		try { localStorage.removeItem(WALL_CUSTOM_KEY); } catch (e) {}
+		var input = document.getElementById('wp-url');
+		if (input) input.value = '';
+		var nameEl = document.getElementById('wp-file-name');
+		if (nameEl) nameEl.textContent = '';
+		hideWpError();
+		applyWallpaper({ type: 'default' });
+	}
+	applyWallpaper(loadWallpaperSetting());
+	document.getElementById('start-personalize').addEventListener('click', openPersonalize);
+	document.getElementById('win-personalize-close').addEventListener('click', closePersonalize);
+	document.getElementById('wp-url-apply').addEventListener('click', applyCustomUrl);
+	document.getElementById('wp-url').addEventListener('keydown', function (ev) {
+		if (ev.key === 'Enter') { ev.preventDefault(); applyCustomUrl(); }
+	});
+	document.getElementById('wp-file').addEventListener('change', function () {
+		handleUpload(this.files && this.files[0]);
+	});
+	document.getElementById('wp-restore').addEventListener('click', restoreDefault);
+	/* demo: right-click menu, mirrors win11.js buildCtxMenu - the
+	 * mock tree is APPS; Docker / Terminal only show when their
+	 * nodes exist in the tree, Netdata is a mock toast here. */
+	var ctxMenu = document.getElementById('win-context-menu');
+	function closeCtxMenu() { if (ctxMenu) ctxMenu.hidden = true; }
+	function findSection(name) {
+		for (var i = 0; i < APPS.length; i++) if (APPS[i].name === name) return APPS[i];
+		return null;
+	}
+	function findChild(section, names) {
+		if (!section) return null;
+		for (var i = 0; i < section.children.length; i++)
+			if (names.indexOf(section.children[i].name) !== -1) return section.children[i];
+		return null;
+	}
+	function ctxItem(iconKey, label, onClick) {
+		var b = document.createElement('button');
+		b.type = 'button';
+		b.innerHTML = iconForKey(iconKey) + '<span></span>';
+		b.querySelector('span').textContent = label;
+		b.addEventListener('click', function () { closeCtxMenu(); onClick(); });
+		return b;
+	}
+	function buildCtxMenu() {
+		if (!ctxMenu) return;
+		ctxMenu.innerHTML = '';
+		ctxMenu.appendChild(ctxItem('palette', '个性化', openPersonalize));
+		var net = findSection('network');
+		var iface = findChild(net, ['network', 'interfaces']);
+		if (iface) ctxMenu.appendChild(ctxItem('network', '网络接口', function () { openPage('network'); }));
+		var fw = findChild(net, ['firewall']);
+		if (fw) ctxMenu.appendChild(ctxItem('shield', '防火墙', function () { openChild(net, fw); }));
+		var docker = findSection('docker');
+		if (docker) ctxMenu.appendChild(ctxItem('container', 'Docker', function () { openPage('docker'); }));
+		ctxMenu.appendChild(ctxItem('chart-line', 'Netdata', function () { toast('演示：真机上会新标签页打开 http://路由器:19999'); }));
+		var sys = findSection('system');
+		var ttyd = findChild(sys, ['ttyd']);
+		if (ttyd) ctxMenu.appendChild(ctxItem('terminal', '终端', function () { openChild(sys, ttyd); }));
+	}
+	document.addEventListener('contextmenu', function (ev) {
+		var desktop = document.getElementById('desktop');
+		if (!desktop || !ctxMenu) return;
+		if (!desktop.contains(ev.target)) return;
+		var winEl = document.getElementById('win-window');
+		if (winEl && winEl.contains(ev.target)) return;
+		ev.preventDefault();
+		buildCtxMenu();
+		ctxMenu.hidden = false;
+		ctxMenu.style.left = Math.min(ev.clientX, window.innerWidth - 180) + 'px';
+		ctxMenu.style.top = Math.min(ev.clientY, window.innerHeight - 60) + 'px';
+	});
+	document.addEventListener('click', function (ev) {
+		if (ctxMenu && !ctxMenu.hidden && !ctxMenu.contains(ev.target)) closeCtxMenu();
+	});
+	document.addEventListener('keydown', function (ev) {
+		if (ev.key === 'Escape') { closePersonalize(); closeCtxMenu(); }
+	});
+	openPage('status');
+})();
+</script>
+</body>
+</html>

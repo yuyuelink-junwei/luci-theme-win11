@@ -1,0 +1,14 @@
+/*
+ * luci-theme-win11 - small screen tweaks.
+ * The main responsive rules live in win11.css; this file only
+ * softens the Bootstrap mobile defaults that don't fit a desktop UI.
+ */
+@media only screen and (max-device-width: 854px) {
+	body.win11 {
+		font-size: 14px;
+	}
+
+	body.win11 #maincontent.container {
+		padding: 10px 12px 14px;
+	}
+}
