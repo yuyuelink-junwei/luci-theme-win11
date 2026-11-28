@@ -35,7 +35,13 @@ cp "$SRC"/root/usr/share/rpcd/acl.d/luci-theme-win11.json \
 	/usr/share/rpcd/acl.d/
 
 # create /etc/config/win11 only when missing - never overwrite an
-# existing wallpaper choice (same rule as the uci-defaults script)
+# existing wallpaper choice (same rule as the uci-defaults script).
+# NOTE: uci set cannot create a brand-new config file - without the
+# touch below every set fails with "uci: Entry not found" (that is
+# why a first install printed the error five times: four sets plus
+# the commit). This is the same idiom luci-app-example/syncdial/
+# syncthing use in their uci-defaults scripts.
+touch /etc/config/win11
 if ! uci -q get win11.global >/dev/null 2>&1; then
 	uci set win11.global=win11
 	uci set win11.global.wallpaper='default'
@@ -57,6 +63,7 @@ uci commit luci
 /etc/init.d/rpcd restart
 /etc/init.d/uhttpd restart
 
-echo "安装完成！刷新浏览器里的 LuCI 页面就是 Win11 主题了。"
+echo "安装完成！当前主题：$(uci -q get luci.main.mediaurlbase)，壁纸设置：$(uci -q get win11.global.wallpaper)"
+echo "刷新浏览器里的 LuCI 页面就是 Win11 主题了。"
 echo "想换回原来的主题：系统 -> 语言与界面 -> 主题，选回 Bootstrap；"
 echo "或执行：uci set luci.main.mediaurlbase=/luci-static/bootstrap; uci commit luci; /etc/init.d/uhttpd restart"

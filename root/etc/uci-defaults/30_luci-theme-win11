@@ -15,7 +15,11 @@ set_opt() {
 set_opt themes.Win11 /luci-static/win11
 
 # router-side wallpaper storage: /etc/config/win11, created only
-# once - an existing choice is never overwritten here
+# once - an existing choice is never overwritten here.
+# NOTE: uci set cannot create a brand-new config file, so the file
+# must be touched first (same idiom as luci-app-example/syncdial/
+# syncthing); otherwise every set fails with "Entry not found".
+touch /etc/config/win11
 if ! uci -q get win11.global >/dev/null 2>&1; then
 	uci set win11.global=win11
 	uci set win11.global.wallpaper='default'
