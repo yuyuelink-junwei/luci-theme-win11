@@ -575,10 +575,18 @@ body.win11 {
 }
 
 /* author display rules would otherwise override the UA
- * [hidden] rule (display:none), so hide explicitly */
+ * [hidden] rule (display:none), so hide explicitly.
+ * NOTE: .win-app-loading/.win-app-error were missing here in
+ * v2.3, so the (empty) error overlay stayed on top of every
+ * app window's iframe forever - the page had loaded fine
+ * underneath, but all the user saw was a white window with
+ * just the "open in new tab" link. Same class of bug as the
+ * v2.1 submenu one. */
 .win-submenu[hidden],
 .win-personalize[hidden],
-.win-context-menu[hidden] {
+.win-context-menu[hidden],
+.win-app-loading[hidden],
+.win-app-error[hidden] {
 	display: none !important;
 }
 
