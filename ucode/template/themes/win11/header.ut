@@ -92,7 +92,7 @@
 				<div id="tabmenu" style="display:none"></div>
 
 				<div id="maincontent" class="container">
-		{% else: %}
+		{% else %}
 		<div id="maincontent" class="container">
 		{% endif %}
 					{% if (getuid() == 0 && getspnam('root')?.pwdp === ''): %}

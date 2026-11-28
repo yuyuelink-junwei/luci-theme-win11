@@ -119,7 +119,7 @@
 			var luciLocation = {{ ctx.path }};
 		</script>
 		<script type="text/javascript">L.require('menu-win11')</script>
-		{% else: %}
+		{% else %}
 				</div>
 		<script>
 			/* embed mode (?embed=1): the page is shown inside a
