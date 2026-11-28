@@ -224,7 +224,7 @@
 					rpcApi = {
 						get: rpc.declare({ object: 'luci.win11', method: 'get_wallpaper' }),
 						set: rpc.declare({ object: 'luci.win11', method: 'set_wallpaper', params: ['wallpaper', 'wallpaper_url'] }),
-						setFile: rpc.declare({ object: 'luci.win11', method: 'set_wallpaper_file', params: ['data'] })
+						setChunk: rpc.declare({ object: 'luci.win11', method: 'set_wallpaper_chunk', params: ['data', 'index', 'total'] })
 					};
 					resolve(rpcApi);
 				}).catch(function () { resolve(null); });
@@ -485,36 +485,78 @@
 					showWpError('图片处理失败，请换一张图片');
 					return;
 				}
-				/* ubus caps a single message at ~1 MiB
-				 * (UBUS_MAX_MSGLEN, checked in libubus-io.c):
-				 * an 800 KB image is ~1.09 MB as base64 and the
-				 * call fails outright, so compress harder and
-				 * cap the payload well below the limit here
-				 * (700 KB base64 is about 525 KB decoded); the
-				 * router still enforces its own <= 800 KB
-				 * decoded limit as a backstop */
+				/* Chunked upload: one ubus message caps at ~1 MiB
+				 * (UBUS_MAX_MSGLEN, checked in libubus-io.c), so a
+				 * whole image can never arrive in a single call -
+				 * the old single-shot upload failed exactly this
+				 * way, with no usable error. Send the base64 in
+				 * 32 KB pieces, one after another; the router
+				 * appends them to a temp file and only decodes
+				 * and validates (JPEG/PNG, decoded <= 800 KB)
+				 * on the last piece. The old 700 KB client-side
+				 * cap is gone: the router's decoded-size check
+				 * is the limit now, and it reports the reason. */
 				var b64 = (dataUrl.split(',')[1] || '');
-				if (b64.length > 700 * 1024) {
-					showWpError('图片太大，请换张小一点的（上传到路由器只支持约 500KB 以内）');
+				if (!b64) {
+					showWpError('图片处理失败，请换一张图片');
 					return;
 				}
 				if (serverMode && rpcApi) {
-					rpcApi.setFile(b64).then(function (res) {
-						if (res && res.error) {
-							showWpError('上传失败：' + res.error + '，已保持原壁纸');
+					var CHUNK = 32768;
+					var total = Math.ceil(b64.length / CHUNK);
+					var sent = 0;
+					var failed = false;
+					var showName = function () {
+						if (nameEl)
+							nameEl.textContent = file.name + '（上传中 ' + (sent + 1) + '/' + total + '）';
+					};
+					var sendNext = function () {
+						if (failed || sent >= total)
 							return;
-						}
-						if (res && res.file_mtime)
-							serverFileMtime = res.file_mtime;
-						else
-							serverFileMtime = Math.floor(Date.now() / 1000);
-						try { localStorage.setItem(WALL_CUSTOM_KEY, dataUrl); } catch (e) {}
-						hideWpError();
-						saveWallpaperSettingLocal({ type: 'upload' });
-						applyWallpaper({ type: 'upload' });
-					}).catch(function () {
-						showWpError('上传失败：路由器没有响应，已保持原壁纸');
-					});
+						var idx = sent;
+						var piece = b64.slice(idx * CHUNK, (idx + 1) * CHUNK);
+						showName();
+						rpcApi.setChunk(piece, idx, total).then(function (res) {
+							if (failed)
+								return;
+							if (res && res.error) {
+								failed = true;
+								showWpError('上传失败：' + res.error + '，已保持原壁纸');
+								if (nameEl)
+									nameEl.textContent = file.name;
+								return;
+							}
+							sent++;
+							if (idx === total - 1) {
+								/* last piece: the router saved it */
+								if (res && res.file_mtime)
+									serverFileMtime = res.file_mtime;
+								else
+									serverFileMtime = Math.floor(Date.now() / 1000);
+								try { localStorage.setItem(WALL_CUSTOM_KEY, dataUrl); } catch (e) {}
+								hideWpError();
+								if (nameEl)
+									nameEl.textContent = file.name;
+								saveWallpaperSettingLocal({ type: 'upload' });
+								applyWallpaper({ type: 'upload' });
+								return;
+							}
+							sendNext();
+						}).catch(function (err) {
+							if (failed)
+								return;
+							failed = true;
+							/* surface the actual reason instead of
+							 * the old blanket "router did not
+							 * respond" - rpc.js rejects with the
+							 * ubus error message when there is one */
+							var msg = (err && (err.message || err.error)) || '路由器没有响应';
+							showWpError('上传失败：' + msg + '，已保持原壁纸');
+							if (nameEl)
+								nameEl.textContent = file.name;
+						});
+					};
+					sendNext();
 					return;
 				}
 				try {

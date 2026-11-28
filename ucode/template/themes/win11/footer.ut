@@ -86,7 +86,7 @@
 				<div class="wp-row wp-actions">
 					<button type="button" id="wp-restore">{{ _('Restore default') }}</button>
 				</div>
-				<div class="wp-note">{{ _('Wallpaper settings are saved on the router, so they apply in every browser and on every device. Uploaded images must be smaller than about 500 KB.') }}</div>
+				<div class="wp-note">{{ _('Wallpaper settings are saved on the router, so they apply in every browser and on every device. Uploaded images must be smaller than about 800 KB after decoding.') }}</div>
 			</div>
 		</div>
 

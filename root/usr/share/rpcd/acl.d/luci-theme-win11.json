@@ -1,1 +1,1 @@
-{"luci-theme-win11":{"description":"Grant access to the Win11 theme wallpaper settings","read":{"ubus":{"luci.win11":["get_wallpaper"]},"uci":["win11"]},"write":{"ubus":{"luci.win11":["set_wallpaper","set_wallpaper_file"]},"uci":["win11"]}}}
+{"luci-theme-win11":{"description":"Grant access to the Win11 theme wallpaper settings","read":{"ubus":{"luci.win11":["get_wallpaper"]},"uci":["win11"]},"write":{"ubus":{"luci.win11":["set_wallpaper","set_wallpaper_chunk"]},"uci":["win11"]}}}

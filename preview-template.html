@@ -967,9 +967,12 @@
 		reader.onload = function () {
 			var img = new Image();
 			img.onload = function () {
-				/* mirrors win11.js: 1600px / JPEG 0.75, base64
-				 * over ~700 KB is refused (ubus ~1 MiB message
-				 * cap) instead of failing silently */
+				/* mirrors win11.js: 1600px / JPEG 0.75. No size
+				 * cap here - the real router path sends the
+				 * image in 32 KB chunks and enforces decoded
+				 * <= 800 KB; this demo only stores it in the
+				 * browser, which may still refuse very large
+				 * images (see the catch below) */
 				var max = 1600, w = img.naturalWidth, h = img.naturalHeight;
 				var scale = Math.min(1, max / Math.max(w, h));
 				var cv = document.createElement('canvas');
@@ -980,7 +983,7 @@
 				try { dataUrl = cv.toDataURL('image/jpeg', 0.75); }
 				catch (e) { showWpError('图片处理失败，请换一张图片'); return; }
 				var b64 = (dataUrl.split(',')[1] || '');
-				if (b64.length > 700 * 1024) { showWpError('图片太大，请换张小一点的（上传到路由器只支持约 500KB 以内）'); return; }
+				if (!b64) { showWpError('图片处理失败，请换一张图片'); return; }
 				try { localStorage.setItem(WALL_CUSTOM_KEY, dataUrl); }
 				catch (e) { showWpError('图片太大，浏览器存不下，请改用图片链接方式'); return; }
 				hideWpError();
