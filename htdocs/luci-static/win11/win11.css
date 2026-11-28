@@ -1162,3 +1162,167 @@ body.win11 ::-webkit-scrollbar-track {
 		max-width: calc(100vw - 28px);
 	}
 }
+
+/* ---- v2.3: multi-window desktop ---- */
+
+/* app windows: same shell as the main window, positioned by
+ * inline geometry (left/top/width/height) set by win11.js */
+.win-app-window {
+	position: absolute;
+	display: flex;
+	flex-direction: column;
+	background: rgba(255, 255, 255, 0.86);
+	backdrop-filter: blur(18px);
+	-webkit-backdrop-filter: blur(18px);
+	border: 1px solid rgba(255, 255, 255, 0.6);
+	border-radius: 10px;
+	box-shadow: 0 8px 32px rgba(0, 0, 0, 0.28);
+	overflow: hidden;
+	z-index: 101;
+}
+
+.win-app-window.minimized {
+	display: none;
+}
+
+.win-app-window.maximized {
+	left: 0 !important;
+	top: 0 !important;
+	width: 100% !important;
+	height: 100% !important;
+	border-radius: 0;
+}
+
+/* while dragging/resizing, the iframe must not swallow the
+ * pointer (it would stop the mousemove stream) */
+.win-app-window.win-dragging iframe,
+#win-window.win-dragging iframe {
+	pointer-events: none;
+}
+
+.win-app-window .win-titlebar {
+	flex: none;
+}
+
+.win-app-window .win-title-icon svg {
+	width: 16px;
+	height: 16px;
+}
+
+.win-app-body {
+	position: relative;
+	flex: 1;
+	min-height: 0;
+	background: #fff;
+}
+
+.win-app-body iframe {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	border: 0;
+	background: #fff;
+}
+
+.win-app-loading,
+.win-app-error {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	background: #fff;
+	color: #555;
+	font-size: 13px;
+	text-align: center;
+	padding: 16px;
+	z-index: 2;
+}
+
+.win-app-error a {
+	color: #0078d4;
+}
+
+/* resize handles: 8 directions, edges and corners */
+.win-resize-handle {
+	position: absolute;
+	z-index: 5;
+	touch-action: none;
+}
+
+.win-resize-n { left: 10px; right: 10px; top: 0; height: 6px; cursor: ns-resize; }
+.win-resize-s { left: 10px; right: 10px; bottom: 0; height: 6px; cursor: ns-resize; }
+.win-resize-e { top: 34px; right: 0; bottom: 10px; width: 6px; cursor: ew-resize; }
+.win-resize-w { top: 34px; left: 0; bottom: 10px; width: 6px; cursor: ew-resize; }
+.win-resize-ne { top: 0; right: 0; width: 12px; height: 12px; cursor: nesw-resize; }
+.win-resize-nw { top: 0; left: 0; width: 12px; height: 12px; cursor: nwse-resize; }
+.win-resize-se { bottom: 0; right: 0; width: 12px; height: 12px; cursor: nwse-resize; }
+.win-resize-sw { bottom: 0; left: 0; width: 12px; height: 12px; cursor: nesw-resize; }
+
+/* taskbar: one button per open window */
+#taskbar-windows {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	max-width: 40vw;
+	overflow: hidden;
+}
+
+.task-win-btn {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	height: 34px;
+	max-width: 150px;
+	padding: 0 10px;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	color: #1b1b1b;
+	font-size: 12px;
+	cursor: pointer;
+	white-space: nowrap;
+	overflow: hidden;
+}
+
+.task-win-btn svg {
+	width: 16px;
+	height: 16px;
+	flex: none;
+}
+
+.task-win-btn span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.task-win-btn:hover {
+	background: rgba(255, 255, 255, 0.5);
+}
+
+.task-win-btn.active {
+	background: rgba(255, 255, 255, 0.65);
+	box-shadow: inset 0 -2px 0 #0078d4;
+}
+
+/* ---- v2.3: embed mode (?embed=1) ----
+ * The page renders without the desktop shell (no taskbar,
+ * Start menu, desktop icons or menu scripts) so an iframe
+ * window never nests a second desktop inside itself. */
+body.win11-embed {
+	overflow: auto;
+	background: #fff;
+}
+
+body.win11-embed #maincontent {
+	margin: 0;
+	padding: 12px;
+	max-width: none;
+	height: auto;
+	min-height: 100vh;
+	border-radius: 0;
+	box-shadow: none;
+	background: #fff;
+}

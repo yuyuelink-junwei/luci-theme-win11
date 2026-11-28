@@ -13,7 +13,21 @@
  * sub-pages opens a Win11 submenu flyout instead of navigating
  * straight to the section URL (which LuCI would redirect to the
  * first child page - the v1 complaint). Only a click on a real
- * sub-page navigates. */
+ * sub-page opens a window (v2.3: a new desktop window with the
+ * page embedded, the main window stays). */
+
+/* open a menu node in a desktop window when the window manager
+ * is available and this is not a small screen; otherwise return
+ * false and let the caller fall back to normal navigation (the
+ * anchor's href / location.href) */
+function openInWindow(opener, arg) {
+	if (typeof window.__win11IsSmallScreen === 'function' && window.__win11IsSmallScreen())
+		return false;
+	if (typeof opener !== 'function')
+		return false;
+	opener(arg);
+	return true;
+}
 
 /* Icons come from win11.js (loaded first, synchronously), so the
  * desktop, Start menu, submenu, taskbar and context menu all share
@@ -159,8 +173,37 @@ return baseclass.extend({
 				E('span', {}, [ _(child.title) ])
 			]);
 			item.querySelector('.win-submenu-item-img').innerHTML = iconFor(child.name);
+			/* open the page in a new desktop window instead of
+			 * navigating the main window away */
+			item.addEventListener('click', (ev) => {
+				if (openInWindow(window.__win11OpenMenuNode, child)) {
+					ev.preventDefault();
+					this.closeSubmenu();
+				}
+			});
 			list.appendChild(item);
 		});
+
+		/* Netdata is not a LuCI menu node, but it belongs to the
+		 * Status section: open it in a desktop window (iframe of
+		 * :19999), never a new browser tab */
+		if (section.name === 'status') {
+			const nd = E('a', {
+				'class': 'win-submenu-item',
+				'href': 'http://' + window.location.hostname + ':19999'
+			}, [
+				E('span', { 'class': 'win-submenu-item-img' }, []),
+				E('span', {}, [ _('Netdata') ])
+			]);
+			nd.querySelector('.win-submenu-item-img').innerHTML = iconFor('chart-line');
+			nd.addEventListener('click', (ev) => {
+				if (openInWindow(window.__win11OpenNetdata)) {
+					ev.preventDefault();
+					this.closeSubmenu();
+				}
+			});
+			list.appendChild(nd);
+		}
 
 		panel.hidden = false;
 		/* let the opening click finish first, otherwise the
@@ -205,7 +248,8 @@ return baseclass.extend({
 					icon.classList.add('selected');
 					this.openSubmenu(section);
 				} else if (icon.classList.contains('selected')) {
-					window.location.href = section.url;
+					if (!openInWindow(window.__win11OpenMenuNode, section))
+						window.location.href = section.url;
 				} else {
 					box.querySelectorAll('.desk-icon').forEach(el => el.classList.remove('selected'));
 					icon.classList.add('selected');
@@ -214,7 +258,8 @@ return baseclass.extend({
 
 			/* double click always opens the section itself */
 			icon.addEventListener('dblclick', () => {
-				window.location.href = section.url;
+				if (!openInWindow(window.__win11OpenMenuNode, section))
+					window.location.href = section.url;
 			});
 
 			box.appendChild(icon);
@@ -246,6 +291,10 @@ return baseclass.extend({
 					if (window.__win11CloseStart)
 						window.__win11CloseStart();
 					this.openSubmenu(section);
+				} else if (openInWindow(window.__win11OpenMenuNode, section)) {
+					ev.preventDefault();
+					if (window.__win11CloseStart)
+						window.__win11CloseStart();
 				} else if (window.__win11CloseStart) {
 					window.__win11CloseStart();
 				}
@@ -274,6 +323,8 @@ return baseclass.extend({
 				if (hasChildren) {
 					ev.preventDefault();
 					this.openSubmenu(section);
+				} else if (openInWindow(window.__win11OpenMenuNode, section)) {
+					ev.preventDefault();
 				} else if (window.__win11Restore) {
 					window.__win11Restore();
 				}

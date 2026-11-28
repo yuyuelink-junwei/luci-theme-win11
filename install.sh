@@ -63,6 +63,18 @@ uci commit luci
 /etc/init.d/rpcd restart
 /etc/init.d/uhttpd restart
 
+# self-check: the wallpaper interface must answer, otherwise the
+# setting silently falls back to per-browser storage (v2.2 bug:
+# /etc/config/win11 was never created on a first install, so every
+# save pretended to succeed and a new browser read back 'default')
+echo "自检壁纸接口："
+if ubus call luci.win11 get_wallpaper 2>/dev/null; then
+	echo "壁纸接口正常"
+else
+	echo "警告：壁纸接口调不通，壁纸设置将只保存在当前浏览器。"
+	echo "诊断：ls -l /usr/libexec/rpcd/luci.win11；ubus call luci.win11 get_wallpaper；cat /etc/config/win11"
+fi
+
 echo "安装完成！当前主题：$(uci -q get luci.main.mediaurlbase)，壁纸设置：$(uci -q get win11.global.wallpaper)"
 echo "刷新浏览器里的 LuCI 页面就是 Win11 主题了。"
 echo "想换回原来的主题：系统 -> 语言与界面 -> 主题，选回 Bootstrap；"

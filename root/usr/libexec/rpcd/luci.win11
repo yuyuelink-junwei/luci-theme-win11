@@ -41,7 +41,16 @@ err() {
 }
 
 ensure_section() {
-	uci -q get win11.global >/dev/null 2>&1 || uci set win11.global=win11
+	uci -q get win11.global >/dev/null 2>&1 && return 0
+	# uci set cannot create a brand-new config file: without the
+	# touch below every set fails with "Entry not found" while the
+	# caller still sees ok (v2.2 bug - on a first install the
+	# wallpaper choice was silently lost and a new browser read
+	# back 'default'). Same idiom as luci-app-example/syncdial/
+	# syncthing and install.sh.
+	touch /etc/config/win11 2>/dev/null || return 1
+	uci set win11.global=win11 2>/dev/null || return 1
+	return 0
 }
 
 do_get() {
@@ -75,11 +84,14 @@ do_set() {
 	else
 		u=""
 	fi
-	ensure_section
-	uci set win11.global.wallpaper="$w"
-	uci set win11.global.wallpaper_url="$u"
-	uci set win11.global.wallpaper_file="$WALLPAPER_FILE"
-	uci commit win11
+	ensure_section || err "cannot create /etc/config/win11"
+	uci set win11.global.wallpaper="$w" || err "cannot save wallpaper"
+	uci set win11.global.wallpaper_url="$u" || err "cannot save wallpaper_url"
+	uci set win11.global.wallpaper_file="$WALLPAPER_FILE" || err "cannot save wallpaper_file"
+	uci commit win11 || err "cannot commit win11 config"
+	# read back: the write only counts if it is really on disk
+	[ "$(uci -q get win11.global.wallpaper 2>/dev/null)" = "$w" ] || err "wallpaper was not saved"
+	[ "$(uci -q get win11.global.wallpaper_url 2>/dev/null)" = "$u" ] || err "wallpaper_url was not saved"
 	json_init
 	json_add_boolean "ok" 1
 	json_dump
@@ -93,13 +105,13 @@ do_set_file() {
 	json_get_var data data
 	[ -n "$data" ] || err "missing data"
 	# base64 only, and short enough to decode under the limit
-	printf '%s' "$data" | grep -Eq '^[A-Za-z0-9+/=]+$' || err "bad base64"
-	[ "${#data}" -le 1092400 ] || err "image too large"
+	printf '%s' "$data" | grep -Eq '^[A-Za-z0-9+/=]+$' || err "invalid base64 data"
+	[ "${#data}" -le 1092400 ] || err "image too large (base64 over 1092400 chars, the router only accepts about 500 KB)"
 	local tmp="/tmp/win11-wallpaper.$$.tmp"
-	printf '%s' "$data" | base64 -d > "$tmp" 2>/dev/null || { rm -f "$tmp"; err "bad base64"; }
+	printf '%s' "$data" | base64 -d > "$tmp" 2>/dev/null || { rm -f "$tmp"; err "invalid base64 data"; }
 	local size
 	size="$(wc -c < "$tmp" | tr -d ' ')"
-	[ "$size" -le "$MAX_FILE_BYTES" ] || { rm -f "$tmp"; err "image too large"; }
+	[ "$size" -le "$MAX_FILE_BYTES" ] || { rm -f "$tmp"; err "image too large (decoded size must be <= 800 KB)"; }
 	# JPEG (FFD8FF) or PNG (89504E47) magic only
 	local magic
 	magic="$(od -An -tx1 -N4 "$tmp" | tr -d ' \n')"
@@ -108,12 +120,18 @@ do_set_file() {
 		*) rm -f "$tmp"; err "not a JPEG or PNG image" ;;
 	esac
 	mkdir -p "$(dirname "$WALLPAPER_FILE")"
-	mv "$tmp" "$WALLPAPER_FILE"
+	mv "$tmp" "$WALLPAPER_FILE" || err "cannot save wallpaper file"
 	chmod 644 "$WALLPAPER_FILE"
-	ensure_section
-	uci set win11.global.wallpaper="upload"
-	uci set win11.global.wallpaper_file="$WALLPAPER_FILE"
-	uci commit win11
+	# the moved file must really be there, whole
+	[ -f "$WALLPAPER_FILE" ] || err "wallpaper file was not saved"
+	local saved_size
+	saved_size="$(wc -c < "$WALLPAPER_FILE" | tr -d ' ')"
+	[ "$saved_size" = "$size" ] || err "wallpaper file is incomplete"
+	ensure_section || err "cannot create /etc/config/win11"
+	uci set win11.global.wallpaper="upload" || err "cannot save wallpaper"
+	uci set win11.global.wallpaper_file="$WALLPAPER_FILE" || err "cannot save wallpaper_file"
+	uci commit win11 || err "cannot commit win11 config"
+	[ "$(uci -q get win11.global.wallpaper 2>/dev/null)" = "upload" ] || err "wallpaper was not saved"
 	local m
 	m="$(stat -c %Y "$WALLPAPER_FILE" 2>/dev/null || echo 0)"
 	json_init

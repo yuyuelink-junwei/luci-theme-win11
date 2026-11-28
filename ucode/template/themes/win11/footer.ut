@@ -9,6 +9,15 @@
  Start menu, taskbar and submenu panel are Win11.
 -#}
 
+{%
+	// embed mode (?embed=1): the page is shown inside a desktop
+	// window's iframe - close only #maincontent and skip the
+	// whole desktop shell (see header.ut for the same check)
+	const qs = http.getenv('QUERY_STRING') ?? '';
+	const embed = !!match(qs, /(^|&)embed=1(&|$)/);
+-%}
+
+		{% if (!embed): %}
 				</div>
 			</div>
 		</div>
@@ -77,7 +86,7 @@
 				<div class="wp-row wp-actions">
 					<button type="button" id="wp-restore">{{ _('Restore default') }}</button>
 				</div>
-				<div class="wp-note">{{ _('Wallpaper settings are saved on the router, so they apply in every browser and on every device. Uploaded images must be smaller than 800 KB.') }}</div>
+				<div class="wp-note">{{ _('Wallpaper settings are saved on the router, so they apply in every browser and on every device. Uploaded images must be smaller than about 500 KB.') }}</div>
 			</div>
 		</div>
 
@@ -93,6 +102,7 @@
 				<input id="taskbar-search" type="text" autocomplete="off" placeholder="{{ _('Search') }}">
 			</div>
 			<div id="taskbar-apps"></div>
+			<div id="taskbar-windows"></div>
 			<div class="taskbar-tray">
 				<div id="indicators" class="pull-right"></div>
 				<button type="button" id="win-clock">
@@ -109,5 +119,15 @@
 			var luciLocation = {{ ctx.path }};
 		</script>
 		<script type="text/javascript">L.require('menu-win11')</script>
+		{% else: %}
+				</div>
+		<script>
+			/* embed mode (?embed=1): the page is shown inside a
+			 * desktop window's iframe, so there is no desktop
+			 * shell here - the page just fills the iframe, and
+			 * LuCI's own scripts (cbi.js, luci.js, loaded in
+			 * the header) run as usual. */
+		</script>
+		{% endif %}
 	</body>
 </html>

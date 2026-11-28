@@ -16,6 +16,13 @@
 	const boardinfo = ubus.call('system', 'board') ?? {};
 	const hostname = striptags(boardinfo.hostname ?? '?');
 
+	// embed mode (?embed=1): render only the page content, no
+	// desktop shell, so an iframe window never nests a second
+	// desktop inside itself (win11.js appends ?embed=1 to
+	// iframe URLs; the desktop shell is skipped below)
+	const qs = http.getenv('QUERY_STRING') ?? '';
+	const embed = !!match(qs, /(^|&)embed=1(&|$)/);
+
 	// send as HTML5
 	http.prepare_content('text/html; charset=UTF-8');
 -%}
@@ -66,7 +73,8 @@
 		<script src="{{ resource }}/luci.js?v={{ version.luciversion }}"></script>
 	</head>
 
-	<body class="win11 lang_{{ dispatcher.lang }}{% if (ctx.authsession): %} logged-in{% endif %}" data-page="{{ entityencode(join('-', ctx.request_path), true) }}">
+	<body class="win11 lang_{{ dispatcher.lang }}{% if (ctx.authsession): %} logged-in{% endif %}{% if (embed): %} win11-embed{% endif %}" data-page="{{ entityencode(join('-', ctx.request_path), true) }}">
+		{% if (!embed): %}
 		<div id="desktop">
 			<div id="desktop-icons"></div>
 
@@ -84,6 +92,9 @@
 				<div id="tabmenu" style="display:none"></div>
 
 				<div id="maincontent" class="container">
+		{% else: %}
+		<div id="maincontent" class="container">
+		{% endif %}
 					{% if (getuid() == 0 && getspnam('root')?.pwdp === ''): %}
 						<div class="alert-message warning">
 							<h4>{{ _('No password set!') }}</h4>

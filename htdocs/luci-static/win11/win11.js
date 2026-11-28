@@ -306,15 +306,25 @@
 	}
 
 	/* save a choice: router first when serverMode is on (only
-	 * apply locally once the router stored it), otherwise local */
+	 * apply locally once the router stored it), otherwise local.
+	 * NOTE: LuCI's rpc only rejects when the reply's error is an
+	 * object with code+message (rpc.js); our rpcd script returns
+	 * a plain string error, so the promise RESOLVES with
+	 * {error: "..."} - check res.error here, or a failed save
+	 * would silently look successful. */
 	function saveWallpaperSetting(s) {
 		wallpaperDirty = true;
 		if (serverMode && rpcApi) {
-			rpcApi.set(s.type, s.type === 'url' ? (s.value || '') : '').then(function () {
+			rpcApi.set(s.type, s.type === 'url' ? (s.value || '') : '').then(function (res) {
+				if (res && res.error) {
+					showWpError('保存失败：' + res.error + '，已保持原壁纸');
+					markActivePreset(loadWallpaperSetting());
+					return;
+				}
 				saveWallpaperSettingLocal(s);
 				applyWallpaper(s);
 			}).catch(function () {
-				showWpError('保存到路由器失败，已保持原壁纸（请检查路由器连接）');
+				showWpError('保存失败：路由器没有响应，已保持原壁纸');
 				markActivePreset(loadWallpaperSetting());
 			});
 		} else {
@@ -462,7 +472,7 @@
 		reader.onload = function () {
 			var img = new Image();
 			img.onload = function () {
-				var max = 1920, w = img.naturalWidth, h = img.naturalHeight;
+				var max = 1600, w = img.naturalWidth, h = img.naturalHeight;
 				var scale = Math.min(1, max / Math.max(w, h));
 				var cv = document.createElement('canvas');
 				cv.width = Math.max(1, Math.round(w * scale));
@@ -470,19 +480,30 @@
 				cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
 				var dataUrl;
 				try {
-					dataUrl = cv.toDataURL('image/jpeg', 0.8);
+					dataUrl = cv.toDataURL('image/jpeg', 0.75);
 				} catch (e) {
 					showWpError('图片处理失败，请换一张图片');
 					return;
 				}
-				/* the router only accepts 800 KB decoded */
+				/* ubus caps a single message at ~1 MiB
+				 * (UBUS_MAX_MSGLEN, checked in libubus-io.c):
+				 * an 800 KB image is ~1.09 MB as base64 and the
+				 * call fails outright, so compress harder and
+				 * cap the payload well below the limit here
+				 * (700 KB base64 is about 525 KB decoded); the
+				 * router still enforces its own <= 800 KB
+				 * decoded limit as a backstop */
 				var b64 = (dataUrl.split(',')[1] || '');
-				if (b64.length * 3 / 4 > 800 * 1024) {
-					showWpError('图片太大（路由器只接受 800KB 以内），请换一张小图或用图片链接');
+				if (b64.length > 700 * 1024) {
+					showWpError('图片太大，请换张小一点的（上传到路由器只支持约 500KB 以内）');
 					return;
 				}
 				if (serverMode && rpcApi) {
 					rpcApi.setFile(b64).then(function (res) {
+						if (res && res.error) {
+							showWpError('上传失败：' + res.error + '，已保持原壁纸');
+							return;
+						}
 						if (res && res.file_mtime)
 							serverFileMtime = res.file_mtime;
 						else
@@ -492,7 +513,7 @@
 						saveWallpaperSettingLocal({ type: 'upload' });
 						applyWallpaper({ type: 'upload' });
 					}).catch(function () {
-						showWpError('上传到路由器失败，已保持原壁纸');
+						showWpError('上传失败：路由器没有响应，已保持原壁纸');
 					});
 					return;
 				}
@@ -535,7 +556,7 @@
 		if (!api)
 			return;   /* preview / old install: localStorage only */
 		api.get().then(function (d) {
-			if (!d || typeof d !== 'object' || wallpaperDirty)
+			if (!d || typeof d !== 'object' || d.error || wallpaperDirty)
 				return;
 			serverMode = true;
 			if (d.file_mtime)
@@ -629,31 +650,33 @@
 		var net = findSection('network');
 		var iface = findChild(net, ['network', 'interfaces']);
 		if (iface)
-			ctxMenu.appendChild(ctxItem('network', '网络接口', function () { window.location.href = iface.url; }));
+			ctxMenu.appendChild(ctxItem('network', '网络接口', function () { openMenuNode(iface); }));
 		var fw = findChild(net, ['firewall']);
 		if (fw)
-			ctxMenu.appendChild(ctxItem('shield', '防火墙', function () { window.location.href = fw.url; }));
+			ctxMenu.appendChild(ctxItem('shield', '防火墙', function () { openMenuNode(fw); }));
 		var docker = findSection('docker');
 		if (docker)
-			ctxMenu.appendChild(ctxItem('container', 'Docker', function () { window.location.href = docker.url; }));
-		ctxMenu.appendChild(ctxItem('chart-line', 'Netdata', function () {
-			window.open('http://' + window.location.hostname + ':19999', '_blank', 'noopener');
-		}));
+			ctxMenu.appendChild(ctxItem('container', 'Docker', function () { openMenuNode(docker); }));
+		/* Netdata opens in a window on the desktop (iframe of
+		 * :19999), not a new browser tab */
+		ctxMenu.appendChild(ctxItem('chart-line', 'Netdata', function () { openNetdata(); }));
 		var sys = findSection('system');
 		var ttyd = findChild(sys, ['ttyd']);
 		if (ttyd)
-			ctxMenu.appendChild(ctxItem('terminal', '终端', function () { window.location.href = ttyd.url; }));
+			ctxMenu.appendChild(ctxItem('terminal', '终端', function () { openMenuNode(ttyd); }));
 	}
 
 	document.addEventListener('contextmenu', function (ev) {
 		var desktop = $('#desktop');
 		if (!desktop || !ctxMenu)
 			return;
-		/* only on the empty desktop area, never inside the LuCI window */
+		/* only on the empty desktop area, never inside a window */
 		if (!desktop.contains(ev.target))
 			return;
 		var winEl = $('#win-window');
 		if (winEl && winEl.contains(ev.target))
+			return;
+		if (ev.target.closest && ev.target.closest('.win-app-window'))
 			return;
 		ev.preventDefault();
 		buildCtxMenu();
@@ -670,21 +693,431 @@
 	if (!win)
 		return;
 
-	/* ---- window controls ---- */
-	function minimize() { win.classList.add('minimized'); }
-	function restore() { win.classList.remove('minimized'); }
+	/* ---- multi-window manager ----
+	 * The main window (#win-window, server-rendered) stays and is
+	 * registered as window 'main'. Desktop / Start / submenu /
+	 * taskbar clicks open NEW windows: an iframe with the LuCI
+	 * page (+ ?embed=1, so the page renders without a second
+	 * desktop shell). Up to 6 windows; opening a 7th focuses the
+	 * oldest instead. Small screens keep the old single-window
+	 * navigation (full page loads).
+	 *
+	 * Every window: drag by titlebar, resize by edges/corners,
+	 * minimize (to the taskbar), maximize/restore, close (main
+	 * window close = minimize). A taskbar button per window
+	 * focuses / restores it; the active one is highlighted. */
+	var MAX_WINDOWS = 6;
+	var winList = [];
+	var winSeq = 0;
+	var topZ = 100;
+	var desktopEl = $('#desktop');
+	var taskWinBox = $('#taskbar-windows');
 
-	window.__win11Restore = restore;
+	function isSmallScreen() {
+		return window.matchMedia && window.matchMedia('(max-width: 854px)').matches;
+	}
 
+	function desktopRect() {
+		if (desktopEl) {
+			var r = desktopEl.getBoundingClientRect();
+			return { left: r.left, top: r.top, width: r.width, height: r.height };
+		}
+		return { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight - 48 };
+	}
+
+	function clampGeom(g) {
+		var r = desktopRect();
+		g.width = Math.max(420, Math.min(g.width, r.width));
+		g.height = Math.max(260, Math.min(g.height, r.height));
+		g.left = Math.max(0, Math.min(g.left, r.width - 120));
+		g.top = Math.max(0, Math.min(g.top, r.height - 40));
+		return g;
+	}
+
+	function applyGeom(w) {
+		var el = w.el, g = w.geom;
+		el.style.left = g.left + 'px';
+		el.style.top = g.top + 'px';
+		el.style.width = g.width + 'px';
+		el.style.height = g.height + 'px';
+		el.style.right = 'auto';
+		el.style.bottom = 'auto';
+	}
+
+	function clearGeom(w) {
+		var el = w.el;
+		el.style.left = '';
+		el.style.top = '';
+		el.style.width = '';
+		el.style.height = '';
+		el.style.right = '';
+		el.style.bottom = '';
+	}
+
+	function topVisibleWindow() {
+		var top = null, topZv = -1;
+		winList.forEach(function (o) {
+			if (!o.minimized && !o.closed) {
+				var z = parseInt(o.el.style.zIndex || '0', 10);
+				if (z > topZv) { topZv = z; top = o; }
+			}
+		});
+		return top;
+	}
+
+	function focusWindow(w) {
+		if (!w || w.closed)
+			return;
+		w.el.style.zIndex = String(++topZ);
+		winList.forEach(function (o) {
+			o.active = (o === w);
+			if (o.btn) o.btn.classList.toggle('active', o.active && !o.minimized);
+		});
+	}
+
+	function restoreWindow(w) {
+		if (!w) return;
+		w.minimized = false;
+		w.el.classList.remove('minimized');
+		focusWindow(w);
+	}
+
+	function minimizeWindow(w) {
+		if (!w) return;
+		w.minimized = true;
+		w.el.classList.add('minimized');
+		if (w.btn) w.btn.classList.remove('active');
+		var top = topVisibleWindow();
+		if (top) focusWindow(top);
+	}
+
+	function toggleMaximize(w) {
+		if (!w) return;
+		if (w.maximized) {
+			w.maximized = false;
+			w.el.classList.remove('maximized');
+			if (w.geom) applyGeom(w);
+		} else {
+			/* remember the current geometry, then let the class
+			 * take over (inline geometry would beat the class) */
+			var r = w.el.getBoundingClientRect(), d = desktopRect();
+			w.geom = clampGeom({ left: r.left - d.left, top: r.top - d.top, width: r.width, height: r.height });
+			w.maximized = true;
+			clearGeom(w);
+			w.el.classList.add('maximized');
+		}
+		focusWindow(w);
+	}
+
+	function closeWindow(w) {
+		if (!w) return;
+		if (w.isMain) {
+			minimizeWindow(w);
+			return;
+		}
+		w.closed = true;
+		if (w.el.parentNode) w.el.parentNode.removeChild(w.el);
+		if (w.btn && w.btn.parentNode) w.btn.parentNode.removeChild(w.btn);
+		winList = winList.filter(function (o) { return o !== w; });
+		var top = topVisibleWindow();
+		if (top) focusWindow(top);
+	}
+
+	function makeTaskbarBtn(w) {
+		if (!taskWinBox) return;
+		var b = document.createElement('button');
+		b.type = 'button';
+		b.className = 'task-win-btn';
+		b.title = w.title;
+		b.innerHTML = iconFor(w.icon) + '<span></span>';
+		b.querySelector('span').textContent = w.title;
+		b.addEventListener('click', function () {
+			if (w.minimized) restoreWindow(w);
+			else if (w.active) minimizeWindow(w);
+			else focusWindow(w);
+		});
+		taskWinBox.appendChild(b);
+		w.btn = b;
+	}
+
+	/* drag by titlebar + resize by edges/corners; shared by the
+	 * main window and app windows. While dragging, the iframe
+	 * must not swallow the pointer (win-dragging class). */
+	function enableDragResize(w) {
+		var el = w.el;
+		var bar = el.querySelector('.win-titlebar');
+		if (bar) {
+			bar.addEventListener('mousedown', function (ev) {
+				if (ev.button !== 0)
+					return;
+				if (ev.target.closest && ev.target.closest('.win-btn'))
+					return;
+				if (w.maximized) {
+					/* un-maximize first, like real Windows; the
+					 * user can drag again right after */
+					toggleMaximize(w);
+					return;
+				}
+				focusWindow(w);
+				var d = desktopRect();
+				var r = el.getBoundingClientRect();
+				w.geom = clampGeom({ left: r.left - d.left, top: r.top - d.top, width: r.width, height: r.height });
+				applyGeom(w);
+				var sx = ev.clientX, sy = ev.clientY, ox = w.geom.left, oy = w.geom.top;
+				el.classList.add('win-dragging');
+				function move(e2) {
+					w.geom.left = ox + (e2.clientX - sx);
+					w.geom.top = oy + (e2.clientY - sy);
+					clampGeom(w.geom);
+					el.style.left = w.geom.left + 'px';
+					el.style.top = w.geom.top + 'px';
+				}
+				function up() {
+					el.classList.remove('win-dragging');
+					document.removeEventListener('mousemove', move);
+					document.removeEventListener('mouseup', up);
+				}
+				document.addEventListener('mousemove', move);
+				document.addEventListener('mouseup', up);
+				ev.preventDefault();
+			});
+		}
+		/* resize handles, 8 directions */
+		['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'].forEach(function (dir) {
+			var h = document.createElement('div');
+			h.className = 'win-resize-handle win-resize-' + dir;
+			h.setAttribute('data-dir', dir);
+			h.addEventListener('mousedown', function (ev) {
+				if (ev.button !== 0 || w.maximized)
+					return;
+				focusWindow(w);
+				var d = desktopRect();
+				var r = el.getBoundingClientRect();
+				w.geom = clampGeom({ left: r.left - d.left, top: r.top - d.top, width: r.width, height: r.height });
+				applyGeom(w);
+				var sx = ev.clientX, sy = ev.clientY;
+				var g0 = { left: w.geom.left, top: w.geom.top, width: w.geom.width, height: w.geom.height };
+				el.classList.add('win-dragging');
+				function move(e2) {
+					var dx = e2.clientX - sx, dy = e2.clientY - sy;
+					var g = { left: g0.left, top: g0.top, width: g0.width, height: g0.height };
+					if (dir.indexOf('e') !== -1) g.width = g0.width + dx;
+					if (dir.indexOf('s') !== -1) g.height = g0.height + dy;
+					if (dir.indexOf('w') !== -1) { g.width = g0.width - dx; g.left = g0.left + dx; }
+					if (dir.indexOf('n') !== -1) { g.height = g0.height - dy; g.top = g0.top + dy; }
+					/* keep the dragged edge honest at the minimum size */
+					if (g.width < 420) {
+						if (dir.indexOf('w') !== -1) g.left = g0.left + g0.width - 420;
+						g.width = 420;
+					}
+					if (g.height < 260) {
+						if (dir.indexOf('n') !== -1) g.top = g0.top + g0.height - 260;
+						g.height = 260;
+					}
+					clampGeom(g);
+					w.geom = g;
+					applyGeom(w);
+				}
+				function up() {
+					el.classList.remove('win-dragging');
+					document.removeEventListener('mousemove', move);
+					document.removeEventListener('mouseup', up);
+				}
+				document.addEventListener('mousemove', move);
+				document.addEventListener('mouseup', up);
+				ev.preventDefault();
+				ev.stopPropagation();
+			});
+			el.appendChild(h);
+		});
+		/* clicks inside the window (titlebar/body) focus it;
+		 * same-origin iframes also report mousedown from inside */
+		el.addEventListener('mousedown', function () { focusWindow(w); });
+	}
+
+	function withEmbed(url) {
+		if (!url) return url;
+		if (/[?&]embed=1(&|$)/.test(url)) return url;
+		return url + (url.indexOf('?') === -1 ? '?embed=1' : '&embed=1');
+	}
+
+	function showFrameError(w, msg) {
+		if (!w.errorEl) return;
+		var link = w.errorEl.querySelector('a');
+		if (link) link.href = w.url;
+		var txt = w.errorEl.querySelector('.win-app-error-text');
+		if (txt) txt.textContent = msg;
+		w.errorEl.hidden = false;
+		if (w.loadingEl) w.loadingEl.hidden = true;
+	}
+
+	function openWindow(opts) {
+		if (!opts || !opts.url)
+			return null;
+		/* small screens keep the old single-window navigation */
+		if (isSmallScreen()) {
+			if (opts.external)
+				window.open(opts.url, '_blank', 'noopener');
+			else
+				window.location.href = opts.url;
+			return null;
+		}
+		var key = opts.key || opts.url;
+		for (var i = 0; i < winList.length; i++) {
+			if (winList[i].key === key && !winList[i].closed) {
+				restoreWindow(winList[i]);
+				return winList[i];
+			}
+		}
+		if (winList.length >= MAX_WINDOWS) {
+			/* limit reached: focus the oldest window instead of
+			 * opening infinitely */
+			restoreWindow(winList[0]);
+			return winList[0];
+		}
+		var n = winList.length;
+		var d = desktopRect();
+		var geom = clampGeom({
+			left: 150 + n * 36,
+			top: 54 + n * 30,
+			width: Math.min(960, Math.floor(d.width * 0.72)),
+			height: Math.min(640, Math.floor(d.height * 0.78))
+		});
+		var el = document.createElement('div');
+		el.className = 'win-app-window';
+		el.style.left = geom.left + 'px';
+		el.style.top = geom.top + 'px';
+		el.style.width = geom.width + 'px';
+		el.style.height = geom.height + 'px';
+		el.innerHTML =
+			'<div class="win-titlebar">' +
+			'<span class="win-title-icon">' + iconFor(opts.icon || 'package') + '</span>' +
+			'<span class="win-title-text"></span>' +
+			'<span class="win-title-controls">' +
+			'<button type="button" class="win-btn win-min" title="最小化" aria-label="最小化">&#8211;</button>' +
+			'<button type="button" class="win-btn win-max" title="最大化" aria-label="最大化">&#9634;</button>' +
+			'<button type="button" class="win-btn win-close" title="关闭" aria-label="关闭">&#10005;</button>' +
+			'</span></div>' +
+			'<div class="win-app-body">' +
+			'<div class="win-app-loading">正在加载…</div>' +
+			'<div class="win-app-error" hidden><span class="win-app-error-text"></span> <a href="#" target="_blank" rel="noopener">在新标签页打开</a></div>' +
+			'</div>';
+		el.querySelector('.win-title-text').textContent = opts.title || 'LuCI';
+		var w = {
+			id: 'w' + (++winSeq), key: key, title: opts.title || 'LuCI',
+			icon: opts.icon || 'package', url: opts.url, external: !!opts.external,
+			el: el, geom: geom, minimized: false, maximized: false, closed: false, loaded: false
+		};
+		w.loadingEl = el.querySelector('.win-app-loading');
+		w.errorEl = el.querySelector('.win-app-error');
+		var iframe = document.createElement('iframe');
+		iframe.setAttribute('title', w.title);
+		iframe.src = opts.external ? opts.url : withEmbed(opts.url);
+		el.querySelector('.win-app-body').appendChild(iframe);
+		w.iframe = iframe;
+		var loadTimer = setTimeout(function () {
+			if (!w.loaded && !w.closed)
+				showFrameError(w, '加载超时，可能是页面没有响应。');
+		}, 8000);
+		iframe.addEventListener('load', function () {
+			clearTimeout(loadTimer);
+			if (w.closed) return;
+			w.loaded = true;
+			if (w.loadingEl) w.loadingEl.hidden = true;
+			if (w.errorEl) w.errorEl.hidden = true;
+			/* same-origin frames report clicks from inside, so
+			 * the window also comes forward when its page is
+			 * clicked; cross-origin (Netdata) just throws here */
+			try {
+				var doc = iframe.contentDocument;
+				if (doc)
+					doc.addEventListener('mousedown', function () { focusWindow(w); });
+			} catch (e) {}
+		});
+		iframe.addEventListener('error', function () {
+			clearTimeout(loadTimer);
+			if (!w.loaded && !w.closed)
+				showFrameError(w, '加载失败，可能是服务没有运行。');
+		});
+		if (opts.external) {
+			/* reachability probe: a no-cors fetch resolves when
+			 * the service answers and rejects when it is down
+			 * (the iframe alone cannot tell a refused connection
+			 * from a real page cross-origin) */
+			var probeTimer = null;
+			try {
+				var probeCtrl = new AbortController();
+				probeTimer = setTimeout(function () { probeCtrl.abort(); }, 8000);
+				fetch(opts.url, { mode: 'no-cors', signal: probeCtrl.signal }).then(function () {
+					clearTimeout(probeTimer);
+				}).catch(function () {
+					clearTimeout(probeTimer);
+					if (!w.loaded && !w.closed)
+						showFrameError(w, '连接失败，可能是 Netdata 没有运行。');
+				});
+			} catch (e) {
+				/* AbortController/fetch unavailable: the load
+				 * timeout above is the fallback */
+			}
+		}
+		el.querySelector('.win-min').addEventListener('click', function () { minimizeWindow(w); });
+		el.querySelector('.win-max').addEventListener('click', function () { toggleMaximize(w); });
+		el.querySelector('.win-close').addEventListener('click', function () { closeWindow(w); });
+		if (!desktopEl) return null;
+		desktopEl.appendChild(el);
+		winList.push(w);
+		enableDragResize(w);
+		makeTaskbarBtn(w);
+		focusWindow(w);
+		return w;
+	}
+
+	/* open a LuCI menu node (section or child) in a window */
+	function openMenuNode(node) {
+		if (!node || !node.url) return null;
+		return openWindow({ key: node.url, title: node.title || node.name, icon: node.name, url: node.url });
+	}
+
+	function openNetdata() {
+		return openWindow({
+			key: 'netdata',
+			title: 'Netdata',
+			icon: 'chart-line',
+			url: 'http://' + window.location.hostname + ':19999',
+			external: true
+		});
+	}
+
+	window.__win11OpenWindow = openWindow;
+	window.__win11OpenNetdata = openNetdata;
+	window.__win11OpenMenuNode = openMenuNode;
+	window.__win11IsSmallScreen = isSmallScreen;
+
+	/* ---- register the main window ---- */
+	var mainTitle = document.querySelector('.win-title-text');
+	var mainPage = (document.body.getAttribute('data-page') || '').split('-');
+	var mainSection = (mainPage.length > 1) ? mainPage[1] : '';
+	var mainWin = {
+		id: 'main', key: 'main', title: (mainTitle && mainTitle.textContent.trim()) || 'LuCI',
+		icon: mainSection || 'gauge', el: win, geom: null,
+		minimized: false, maximized: false, closed: false, isMain: true, loaded: true
+	};
+	winList.push(mainWin);
+	makeTaskbarBtn(mainWin);
+	enableDragResize(mainWin);
+	focusWindow(mainWin);
+
+	/* main window buttons go through the manager now */
+	window.__win11Restore = function () { restoreWindow(mainWin); };
 	var minBtn = $('#win-min'), maxBtn = $('#win-max'), closeBtn = $('#win-close');
-	if (minBtn) minBtn.addEventListener('click', minimize);
-	if (closeBtn) closeBtn.addEventListener('click', minimize);
-	if (maxBtn) maxBtn.addEventListener('click', function () {
-		win.classList.toggle('maximized');
-	});
+	if (minBtn) minBtn.addEventListener('click', function () { minimizeWindow(mainWin); });
+	if (closeBtn) closeBtn.addEventListener('click', function () { minimizeWindow(mainWin); });
+	if (maxBtn) maxBtn.addEventListener('click', function () { toggleMaximize(mainWin); });
 
 	var showDesktop = $('#show-desktop');
-	if (showDesktop) showDesktop.addEventListener('click', minimize);
+	if (showDesktop) showDesktop.addEventListener('click', function () {
+		winList.slice().forEach(function (w) { minimizeWindow(w); });
+	});
 
 	/* ---- start menu ---- */
 	function closeStart() {
