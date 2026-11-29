@@ -14,6 +14,7 @@ include $(TOPDIR)/rules.mk
 LUCI_TITLE:=Windows 11 Theme (Win11 desktop style)
 LUCI_DEPENDS:=+luci-base
 
+PKG_VERSION:=2.3.4
 PKG_LICENSE:=Apache-2.0
 
 define Package/luci-theme-win11/postrm

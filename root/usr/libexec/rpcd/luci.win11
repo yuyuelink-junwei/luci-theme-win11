@@ -2,12 +2,11 @@
 # luci-theme-win11 - router-side wallpaper storage (uci + file)
 #
 # Follows the luci.51ddns rpcd pattern (list/call dispatch, jshn
-# for JSON out). Methods:
+# for JSON in/out). Methods:
 #   get_wallpaper      -> { wallpaper, wallpaper_url, wallpaper_file, file_mtime }
 #   set_wallpaper      -> { wallpaper, wallpaper_url } (validated, then uci)
-#   set_wallpaper_chunk -> { data, index, total } chunked base64 upload
-#     (32 KB a chunk - one ubus message caps at ~1 MiB, so a whole
-#     image never fits in a single call; see do_set_chunk)
+#   set_wallpaper_file -> { data, index, total } base64 JPEG/PNG in chunks,
+#                         decoded <= 800 KB
 #
 # uci config: /etc/config/win11, section `config win11 'global'`.
 
@@ -100,103 +99,108 @@ do_set() {
 	json_cleanup
 }
 
-# Chunked wallpaper upload: the browser sends the image as base64
-# in 32 KB pieces ({ data, index, total }, sequential, index 0-based).
-# One ubus message caps at ~1 MiB (UBUS_MAX_MSGLEN), so a whole
-# image can never arrive in a single call - that is why the old
-# single-shot set_wallpaper_file kept failing with no usable error.
-#
-# The JSON input is parsed with sed, not jshn: the only values are
-# a base64 string (no quotes/backslashes inside) and two integers,
-# so three small patterns are enough and there is no large-string
-# JSON parsing on the router at all. jshn is still used for the
-# (small) JSON replies, same as the other methods.
-#
-# State lives in /tmp between calls: UPLOAD_B64 accumulates the
-# base64 text, UPLOAD_STATE holds "<next expected index> <total>".
-# Only the last chunk decodes and validates (JPEG/PNG magic,
-# decoded <= 800 KB), then saves the file and writes uci.
-UPLOAD_B64="/tmp/win11-wallpaper.upload.b64"
-UPLOAD_STATE="/tmp/win11-wallpaper.upload.state"
-CHUNK_MAX=65536
-TOTAL_MAX=100
-
-upload_cleanup() {
-	rm -f "$UPLOAD_B64" "$UPLOAD_STATE"
+# Upload is chunked (client sends <= 8 KB of base64 per call).
+# Why: a whole 300-500 KB image in one call breaks in two places -
+#  1. jshn's json_load hands the entire request to `jshn -r` as ONE
+#     argv string, and Linux caps a single argument at 128 KiB, so
+#     bigger requests silently decode to nothing ("missing data");
+#  2. uhttpd's ubus JSON-RPC endpoint limits the POST body size.
+# So the chunk is pulled out of the one-line request with sed (no
+# argv involved) and appended to a temp file; the last chunk
+# decodes, validates and installs the image.
+# The BusyBox on many OpenWrt builds has no `base64` applet
+# ("base64: not found"), which made every upload fail at the decode
+# step. Use whatever decoder the router actually has: base64, then
+# ucode (always present, LuCI itself needs it), then openssl.
+b64_decode() {
+	if command -v base64 >/dev/null 2>&1; then
+		base64 -d
+	elif command -v ucode >/dev/null 2>&1; then
+		ucode -e 'import { stdin, stdout } from "fs"; let r = b64dec(stdin.read("all")); if (r == null) exit(1); stdout.write(r);'
+	elif command -v openssl >/dev/null 2>&1; then
+		openssl base64 -d -A
+	else
+		return 127
+	fi
 }
 
-do_set_chunk() {
-	read -r input || err "missing request"
-	local data index total
-	# any JSON string value (stops at the closing quote); the
-	# charset check below rejects non-base64 content with a
-	# precise error instead of a vague "missing data"
-	data="$(printf '%s' "$input" | sed -n 's/.*"data"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
-	index="$(printf '%s' "$input" | sed -n 's/.*"index"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p')"
-	total="$(printf '%s' "$input" | sed -n 's/.*"total"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p')"
+UPLOAD_DIR="/tmp/win11-wallpaper.up"
+
+do_set_file() {
+	local input data idx total
+	read -r input
+	[ -n "$input" ] || err "empty request"
+	data="$(printf '%s' "$input" | sed -n 's/.*"data" *: *"\([^"]*\)".*/\1/p' | sed 's#\\/#/#g')"
+	idx="$(printf '%s' "$input" | sed -n 's/.*"index" *: *\([0-9][0-9]*\).*/\1/p')"
+	total="$(printf '%s' "$input" | sed -n 's/.*"total" *: *\([0-9][0-9]*\).*/\1/p')"
+	[ -n "$idx" ] || idx=0
+	[ -n "$total" ] || total=1
 	[ -n "$data" ] || err "missing data"
-	[ -n "$index" ] || err "missing index"
-	[ -n "$total" ] || err "missing total"
-	[ "$total" -ge 1 ] 2>/dev/null || err "bad total"
-	[ "$total" -le "$TOTAL_MAX" ] || err "too many chunks"
-	[ "$index" -lt "$total" ] 2>/dev/null || err "bad index"
-	[ "${#data}" -le "$CHUNK_MAX" ] || err "chunk too large"
+	# base64 only
 	printf '%s' "$data" | grep -Eq '^[A-Za-z0-9+/=]+$' || err "invalid base64 data"
-
-	local next stored_total
-	if [ "$index" -eq 0 ]; then
-		# fresh upload: drop any leftover state from an
-		# aborted earlier upload
-		upload_cleanup
-		next=0
-		stored_total="$total"
-		: > "$UPLOAD_B64" || err "cannot write upload temp file"
+	[ "$total" -ge 1 ] && [ "$total" -le 256 ] || err "bad chunk count"
+	[ "$idx" -lt "$total" ] || err "bad chunk index"
+	# every chunk is its own file, so a client retry of the same
+	# chunk simply overwrites it (appending would duplicate data)
+	if [ "$idx" -eq 0 ]; then
+		rm -rf "$UPLOAD_DIR"
+		mkdir -p "$UPLOAD_DIR" || err "cannot write /tmp"
 	else
-		[ -f "$UPLOAD_STATE" ] || { upload_cleanup; err "upload not started (chunk 0 missing)"; }
-		read -r next stored_total < "$UPLOAD_STATE" 2>/dev/null || { upload_cleanup; err "upload state unreadable"; }
-		[ "$next" = "$index" ] || { upload_cleanup; err "chunk out of order (expected $next, got $index)"; }
-		[ "$stored_total" = "$total" ] || { upload_cleanup; err "chunk total changed mid-upload"; }
+		[ -d "$UPLOAD_DIR" ] || err "upload session lost, please try again"
 	fi
-	printf '%s' "$data" >> "$UPLOAD_B64" || { upload_cleanup; err "cannot write upload temp file"; }
-	next=$((index + 1))
-	echo "$next $total" > "$UPLOAD_STATE" || { upload_cleanup; err "cannot write upload state"; }
-
-	if [ "$index" -lt $((total - 1)) ]; then
+	printf '%s' "$data" > "$UPLOAD_DIR/$(printf '%04d' "$idx")" || { rm -rf "$UPLOAD_DIR"; err "cannot write /tmp"; }
+	if [ "$idx" -lt $((total - 1)) ]; then
+		# more chunks to come
 		json_init
 		json_add_boolean "ok" 1
-		json_add_int "received" "$next"
+		json_add_int "received" "$((idx + 1))"
 		json_dump
 		json_cleanup
 		return 0
 	fi
-
-	# last chunk: decode the whole thing, then validate, save, uci
+	# last chunk: all of them must be there
+	local n
+	n="$(ls "$UPLOAD_DIR" | wc -l | tr -d ' ')"
+	[ "$n" -eq "$total" ] || { rm -rf "$UPLOAD_DIR"; err "missing chunks ($n of $total), please try again"; }
+	local b64size
+	b64size="$(cat "$UPLOAD_DIR"/* | wc -c | tr -d ' ')"
+	[ "$b64size" -le 1092400 ] || { rm -rf "$UPLOAD_DIR"; err "image too large (base64 over 1092400 chars, the router only accepts about 500 KB)"; }
+	# last chunk: decode, validate, install
 	local tmp="/tmp/win11-wallpaper.$$.tmp"
-	base64 -d "$UPLOAD_B64" > "$tmp" 2>/dev/null || { rm -f "$tmp"; upload_cleanup; err "invalid base64 data"; }
+	local rc
+	cat "$UPLOAD_DIR"/* | b64_decode > "$tmp" 2>/dev/null
+	rc=$?
+	rm -rf "$UPLOAD_DIR"
+	if [ "$rc" -eq 127 ]; then
+		rm -f "$tmp"; err "router has no base64 decoder (need base64, ucode or openssl)"
+	elif [ "$rc" -ne 0 ]; then
+		rm -f "$tmp"; err "invalid base64 data"
+	fi
 	local size
 	size="$(wc -c < "$tmp" | tr -d ' ')"
-	[ "$size" -le "$MAX_FILE_BYTES" ] || { rm -f "$tmp"; upload_cleanup; err "image too large (decoded size must be <= 800 KB)"; }
-	# JPEG (FFD8FF) or PNG (89504E47) magic only
-	local magic
-	magic="$(od -An -tx1 -N4 "$tmp" | tr -d ' \n')"
-	case "$magic" in
-		ffd8ff*|89504e47) ;;
-		*) rm -f "$tmp"; upload_cleanup; err "not a JPEG or PNG image" ;;
-	esac
+	[ "$size" -le "$MAX_FILE_BYTES" ] || { rm -f "$tmp"; err "image too large (decoded size must be <= 800 KB)"; }
+	# JPEG (FF D8 FF) or PNG (89 50 4E 47) magic only. Done without
+	# od/hexdump: many OpenWrt BusyBox builds do not have them, which
+	# made every image look "not a JPEG or PNG".
+	local jpg png
+	jpg="$(printf '\377\330\377')"
+	png="$(printf '\211PNG')"
+	if [ "$(head -c 3 "$tmp")" != "$jpg" ] && [ "$(head -c 4 "$tmp")" != "$png" ]; then
+		rm -f "$tmp"; err "not a JPEG or PNG image (decoded $size bytes)"
+	fi
 	mkdir -p "$(dirname "$WALLPAPER_FILE")"
-	mv "$tmp" "$WALLPAPER_FILE" || { rm -f "$tmp"; upload_cleanup; err "cannot save wallpaper file"; }
+	mv "$tmp" "$WALLPAPER_FILE" || err "cannot save wallpaper file"
 	chmod 644 "$WALLPAPER_FILE"
 	# the moved file must really be there, whole
-	[ -f "$WALLPAPER_FILE" ] || { upload_cleanup; err "wallpaper file was not saved"; }
+	[ -f "$WALLPAPER_FILE" ] || err "wallpaper file was not saved"
 	local saved_size
 	saved_size="$(wc -c < "$WALLPAPER_FILE" | tr -d ' ')"
-	[ "$saved_size" = "$size" ] || { upload_cleanup; err "wallpaper file is incomplete"; }
-	ensure_section || { upload_cleanup; err "cannot create /etc/config/win11"; }
-	uci set win11.global.wallpaper="upload" || { upload_cleanup; err "cannot save wallpaper"; }
-	uci set win11.global.wallpaper_file="$WALLPAPER_FILE" || { upload_cleanup; err "cannot save wallpaper_file"; }
-	uci commit win11 || { upload_cleanup; err "cannot commit win11 config"; }
-	[ "$(uci -q get win11.global.wallpaper 2>/dev/null)" = "upload" ] || { upload_cleanup; err "wallpaper was not saved"; }
-	upload_cleanup
+	[ "$saved_size" = "$size" ] || err "wallpaper file is incomplete"
+	ensure_section || err "cannot create /etc/config/win11"
+	uci set win11.global.wallpaper="upload" || err "cannot save wallpaper"
+	uci set win11.global.wallpaper_file="$WALLPAPER_FILE" || err "cannot save wallpaper_file"
+	uci commit win11 || err "cannot commit win11 config"
+	[ "$(uci -q get win11.global.wallpaper 2>/dev/null)" = "upload" ] || err "wallpaper was not saved"
 	local m
 	m="$(stat -c %Y "$WALLPAPER_FILE" 2>/dev/null || echo 0)"
 	json_init
@@ -216,7 +220,7 @@ case "$1" in
 		json_add_string "wallpaper" ""
 		json_add_string "wallpaper_url" ""
 		json_close_object
-		json_add_object "set_wallpaper_chunk"
+		json_add_object "set_wallpaper_file"
 		json_add_string "data" ""
 		json_add_int "index" 0
 		json_add_int "total" 0
@@ -228,7 +232,7 @@ case "$1" in
 		case "$2" in
 			get_wallpaper) do_get ;;
 			set_wallpaper) do_set ;;
-			set_wallpaper_chunk) do_set_chunk ;;
+			set_wallpaper_file) do_set_file ;;
 			*) echo '{"error":"method not found"}'; exit 1 ;;
 		esac
 		;;

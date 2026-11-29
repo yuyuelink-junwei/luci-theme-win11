@@ -568,18 +568,10 @@ body.win11 {
 }
 
 /* author display rules would otherwise override the UA
- * [hidden] rule (display:none), so hide explicitly.
- * NOTE: .win-app-loading/.win-app-error were missing here in
- * v2.3, so the (empty) error overlay stayed on top of every
- * app window's iframe forever - the page had loaded fine
- * underneath, but all the user saw was a white window with
- * just the "open in new tab" link. Same class of bug as the
- * v2.1 submenu one. */
+ * [hidden] rule (display:none), so hide explicitly */
 .win-submenu[hidden],
 .win-personalize[hidden],
-.win-context-menu[hidden],
-.win-app-loading[hidden],
-.win-app-error[hidden] {
+.win-context-menu[hidden] {
 	display: none !important;
 }
 
@@ -1251,6 +1243,15 @@ body.win11 ::-webkit-scrollbar-track {
 
 .win-app-error a {
 	color: #0078d4;
+}
+
+/* author display:flex above would otherwise override the UA
+ * [hidden] rule, leaving an empty white overlay on top of the
+ * iframe (window looked blank with only the "open in new tab"
+ * link). Hide explicitly. */
+.win-app-loading[hidden],
+.win-app-error[hidden] {
+	display: none !important;
 }
 
 /* resize handles: 8 directions, edges and corners */

@@ -94,7 +94,6 @@
 				<div id="maincontent" class="container">
 		{% else %}
 		<div id="maincontent" class="container">
-			<div id="tabmenu" style="display:none"></div>
 		{% endif %}
 					{% if (getuid() == 0 && getspnam('root')?.pwdp === ''): %}
 						<div class="alert-message warning">

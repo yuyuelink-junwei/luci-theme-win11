@@ -86,7 +86,7 @@
 				<div class="wp-row wp-actions">
 					<button type="button" id="wp-restore">{{ _('Restore default') }}</button>
 				</div>
-				<div class="wp-note">{{ _('Wallpaper settings are saved on the router, so they apply in every browser and on every device. Uploaded images must be smaller than about 800 KB after decoding.') }}</div>
+				<div class="wp-note">{{ _('Wallpaper settings are saved on the router, so they apply in every browser and on every device. Uploaded images must be smaller than about 500 KB.') }}</div>
 			</div>
 		</div>
 
@@ -126,18 +126,8 @@
 			 * desktop window's iframe, so there is no desktop
 			 * shell here - the page just fills the iframe, and
 			 * LuCI's own scripts (cbi.js, luci.js, loaded in
-			 * the header) run as usual. The menu module IS
-			 * loaded, though: it builds the page's tab menu
-			 * (#tabmenu, added in header.ut) from the menu
-			 * tree, so sub-pages of a plugin or setting (the
-			 * firewall's zones/forwards/rules tabs, etc.) stay
-			 * reachable. Its desktop parts (icons, Start,
-			 * taskbar) no-op here - their containers do not
-			 * exist in embed mode - and tab links carry
-			 * ?embed=1 (see menu-win11.js), so a click never
-			 * loads a second desktop inside the iframe. */
+			 * the header) run as usual. */
 		</script>
-		<script type="text/javascript">L.require('menu-win11')</script>
 		{% endif %}
 	</body>
 </html>
