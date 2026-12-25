@@ -49,6 +49,17 @@ function closeSubmenuOnOutsideClick(ev) {
 	document.removeEventListener('click', closeSubmenuOnOutsideClick);
 }
 
+/* in an embedded window (inside a desktop window's iframe),
+ * tab links must keep ?embed=1, or the click would load the
+ * full desktop nested inside the iframe (the iframe's own
+ * load handler in win11.js also catches that, but the link
+ * should be right in the first place) */
+function withEmbed(url) {
+	if (!url) return url;
+	if (/[?&]embed=1(&|$)/.test(url)) return url;
+	return url + (url.indexOf('?') === -1 ? '?embed=1' : '&embed=1');
+}
+
 return baseclass.extend({
 	__init__() {
 		ui.menu.load().then((tree) => this.render(tree));
@@ -125,15 +136,27 @@ return baseclass.extend({
 			const isActive = (L.env.dispatchpath[3 + (level || 0)] == child.name);
 			const activeClass = isActive ? ' active' : '';
 			const className = 'tabmenu-item-%s %s'.format(child.name, activeClass);
+			/* embed mode: keep ?embed=1 on the tab link (see
+			 * withEmbed above); the main window's tabs stay
+			 * plain links */
+			let href = L.url(url, child.name);
+			if (document.body.classList.contains('win11-embed'))
+				href = withEmbed(href);
 
 			ul.appendChild(E('li', { 'class': className }, [
-				E('a', { 'href': L.url(url, child.name) }, [ _(child.title) ] )]));
+				E('a', { 'href': href }, [ _(child.title) ] )]));
 
 			if (isActive)
 				activeNode = child;
 		});
 
 		if (ul.children.length == 0)
+			return E([]);
+
+		/* Argon guards this too: a page without #tabmenu
+		 * (login, raw views) must not throw here and kill
+		 * the whole menu module */
+		if (!container)
 			return E([]);
 
 		container.appendChild(ul);

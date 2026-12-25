@@ -860,9 +860,54 @@
 		w.btn = b;
 	}
 
+	/* one drag/resize gesture. A shield covers the whole page so
+	 * that no iframe (of this or any stacked window) can swallow
+	 * mousemove / mouseup; a lost mouseup is detected too. */
+	var endGesture = null;
+	function startGesture(cursor, onMove) {
+		if (endGesture) endGesture();
+		var shield = document.createElement('div');
+		shield.className = 'win-gesture-shield';
+		shield.style.cursor = cursor;
+		document.body.appendChild(shield);
+		function move(e) {
+			/* button released outside the browser window */
+			if (e.buttons !== undefined && !(e.buttons & 1)) return end();
+			onMove(e);
+		}
+		function end() {
+			document.removeEventListener('mousemove', move);
+			document.removeEventListener('mouseup', end);
+			window.removeEventListener('blur', end);
+			if (shield.parentNode) shield.parentNode.removeChild(shield);
+			endGesture = null;
+		}
+		endGesture = end;
+		document.addEventListener('mousemove', move);
+		document.addEventListener('mouseup', end);
+		window.addEventListener('blur', end);
+	}
+
+	function currentGeom(el) {
+		var d = desktopRect(), r = el.getBoundingClientRect();
+		return clampGeom({ left: r.left - d.left, top: r.top - d.top, width: r.width, height: r.height });
+	}
+
+	function between(v, lo, hi) { return Math.max(lo, Math.min(v, hi)); }
+
+	/* move only the dragged edges; the opposite edges stay put */
+	function resizeGeom(g0, dir, dx, dy) {
+		var d = desktopRect();
+		var l = g0.left, t = g0.top, r = l + g0.width, b = t + g0.height;
+		if (dir.indexOf('e') !== -1) r = between(r + dx, l + 420, Math.max(l + 420, d.width));
+		if (dir.indexOf('w') !== -1) l = between(l + dx, 0, Math.max(0, r - 420));
+		if (dir.indexOf('s') !== -1) b = between(b + dy, t + 260, Math.max(t + 260, d.height));
+		if (dir.indexOf('n') !== -1) t = between(t + dy, 0, Math.max(0, b - 260));
+		return { left: l, top: t, width: r - l, height: b - t };
+	}
+
 	/* drag by titlebar + resize by edges/corners; shared by the
-	 * main window and app windows. While dragging, the iframe
-	 * must not swallow the pointer (win-dragging class). */
+	 * main window and app windows */
 	function enableDragResize(w) {
 		var el = w.el;
 		var bar = el.querySelector('.win-titlebar');
@@ -872,34 +917,37 @@
 					return;
 				if (ev.target.closest && ev.target.closest('.win-btn'))
 					return;
-				if (w.maximized) {
-					/* un-maximize first, like real Windows; the
-					 * user can drag again right after */
-					toggleMaximize(w);
-					return;
-				}
 				focusWindow(w);
-				var d = desktopRect();
-				var r = el.getBoundingClientRect();
-				w.geom = clampGeom({ left: r.left - d.left, top: r.top - d.top, width: r.width, height: r.height });
-				applyGeom(w);
-				var sx = ev.clientX, sy = ev.clientY, ox = w.geom.left, oy = w.geom.top;
-				el.classList.add('win-dragging');
-				function move(e2) {
-					w.geom.left = ox + (e2.clientX - sx);
-					w.geom.top = oy + (e2.clientY - sy);
+				var sx = ev.clientX, sy = ev.clientY, origin = null;
+				startGesture('default', function (e) {
+					var dx = e.clientX - sx, dy = e.clientY - sy;
+					if (!origin) {
+						/* a plain click changes nothing */
+						if (Math.abs(dx) < 5 && Math.abs(dy) < 5) return;
+						if (w.maximized) {
+							/* restore under the pointer, like Windows */
+							var d = desktopRect();
+							var ratio = (sx - d.left) / d.width;
+							toggleMaximize(w);
+							w.geom.left = sx - d.left - w.geom.width * ratio;
+							w.geom.top = 0;
+							clampGeom(w.geom);
+						} else {
+							w.geom = currentGeom(el);
+						}
+						origin = { left: w.geom.left, top: w.geom.top };
+					}
+					w.geom.left = origin.left + dx;
+					w.geom.top = origin.top + dy;
 					clampGeom(w.geom);
-					el.style.left = w.geom.left + 'px';
-					el.style.top = w.geom.top + 'px';
-				}
-				function up() {
-					el.classList.remove('win-dragging');
-					document.removeEventListener('mousemove', move);
-					document.removeEventListener('mouseup', up);
-				}
-				document.addEventListener('mousemove', move);
-				document.addEventListener('mouseup', up);
+					applyGeom(w);
+				});
 				ev.preventDefault();
+			});
+			bar.addEventListener('dblclick', function (ev) {
+				if (ev.target.closest && ev.target.closest('.win-btn'))
+					return;
+				toggleMaximize(w);
 			});
 		}
 		/* resize handles, 8 directions */
@@ -911,40 +959,14 @@
 				if (ev.button !== 0 || w.maximized)
 					return;
 				focusWindow(w);
-				var d = desktopRect();
-				var r = el.getBoundingClientRect();
-				w.geom = clampGeom({ left: r.left - d.left, top: r.top - d.top, width: r.width, height: r.height });
+				var g0 = currentGeom(el);
+				w.geom = g0;
 				applyGeom(w);
 				var sx = ev.clientX, sy = ev.clientY;
-				var g0 = { left: w.geom.left, top: w.geom.top, width: w.geom.width, height: w.geom.height };
-				el.classList.add('win-dragging');
-				function move(e2) {
-					var dx = e2.clientX - sx, dy = e2.clientY - sy;
-					var g = { left: g0.left, top: g0.top, width: g0.width, height: g0.height };
-					if (dir.indexOf('e') !== -1) g.width = g0.width + dx;
-					if (dir.indexOf('s') !== -1) g.height = g0.height + dy;
-					if (dir.indexOf('w') !== -1) { g.width = g0.width - dx; g.left = g0.left + dx; }
-					if (dir.indexOf('n') !== -1) { g.height = g0.height - dy; g.top = g0.top + dy; }
-					/* keep the dragged edge honest at the minimum size */
-					if (g.width < 420) {
-						if (dir.indexOf('w') !== -1) g.left = g0.left + g0.width - 420;
-						g.width = 420;
-					}
-					if (g.height < 260) {
-						if (dir.indexOf('n') !== -1) g.top = g0.top + g0.height - 260;
-						g.height = 260;
-					}
-					clampGeom(g);
-					w.geom = g;
+				startGesture(getComputedStyle(h).cursor, function (e) {
+					w.geom = resizeGeom(g0, dir, e.clientX - sx, e.clientY - sy);
 					applyGeom(w);
-				}
-				function up() {
-					el.classList.remove('win-dragging');
-					document.removeEventListener('mousemove', move);
-					document.removeEventListener('mouseup', up);
-				}
-				document.addEventListener('mousemove', move);
-				document.addEventListener('mouseup', up);
+				});
 				ev.preventDefault();
 				ev.stopPropagation();
 			});
@@ -1042,17 +1064,35 @@
 		iframe.addEventListener('load', function () {
 			clearTimeout(loadTimer);
 			if (w.closed) return;
-			w.loaded = true;
-			if (w.loadingEl) w.loadingEl.hidden = true;
-			if (w.errorEl) w.errorEl.hidden = true;
 			/* same-origin frames report clicks from inside, so
 			 * the window also comes forward when its page is
 			 * clicked; cross-origin (Netdata) just throws here */
 			try {
 				var doc = iframe.contentDocument;
-				if (doc)
+				if (doc) {
+					/* in-iframe navigation (an edit link, a
+					 * form redirect, a tab whose href lost
+					 * ?embed=1) can load the full desktop
+					 * nested inside this window - reload it
+					 * embedded instead of showing a desktop
+					 * inside a window */
+					if (doc.getElementById('desktop')) {
+						var loc = iframe.contentWindow.location.href;
+						if (!/[?&]embed=1(&|$)/.test(loc)) {
+							loadTimer = setTimeout(function () {
+								if (!w.loaded && !w.closed)
+									showFrameError(w, '加载超时，可能是页面没有响应。');
+							}, 8000);
+							iframe.src = withEmbed(loc);
+							return;
+						}
+					}
 					doc.addEventListener('mousedown', function () { focusWindow(w); });
+				}
 			} catch (e) {}
+			w.loaded = true;
+			if (w.loadingEl) w.loadingEl.hidden = true;
+			if (w.errorEl) w.errorEl.hidden = true;
 		});
 		iframe.addEventListener('error', function () {
 			clearTimeout(loadTimer);

@@ -1335,3 +1335,25 @@ body.win11-embed #maincontent {
 	box-shadow: none;
 	background: #fff;
 }
+
+/* ---- v2.3.5: window fixes ---- */
+/* undo cascade.css fixed tab height, which clipped the window tabs */
+#tabmenu ul.tabs { flex-wrap: wrap; overflow: visible; background: none; }
+#tabmenu ul.tabs > li {
+	height: auto;
+	max-width: none;
+	margin: 4px 0 0;
+	border: 0;
+	background: none;
+}
+#tabmenu ul.tabs > li > a { line-height: 18px; overflow: visible; }
+
+/* LuCI dialogs must sit above the taskbar */
+body.win11 #modal_overlay { z-index: 2500; }
+
+/* covers every iframe while a window is dragged or resized */
+.win-gesture-shield { position: fixed; inset: 0; z-index: 100000; }
+.win-resize-handle { z-index: 20; }
+
+/* width/height include the border: no 2px growth per drag */
+.win-app-window, #win-window { box-sizing: border-box; }

@@ -29,7 +29,7 @@
 	</div>
 
 	<!-- Login form: plain HTML, same fields as Argon (luci_username / luci_password) -->
-	<form method="post" action="{{ http.getenv("REQUEST_URI") }}" class="win-login-card{% if (fuser): %} show{% endif %}" id="login-form">
+	<form method="post" class="win-login-card{% if (fuser): %} show{% endif %}" id="login-form">
 		<div class="win-login-avatar">
 			<svg viewBox="0 0 24 24" width="52" height="52" fill="#fff"><path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-3.3 0-8 1.7-8 5v1h16v-1c0-3.3-4.7-5-8-5z"/></svg>
 		</div>

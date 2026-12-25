@@ -25,6 +25,11 @@ cp "$SRC"/htdocs/luci-static/win11/* /www/luci-static/win11/
 cp "$SRC"/htdocs/luci-static/resources/menu-win11.js \
 	/www/luci-static/resources/
 
+# uhttpd 只提供 other 可读的文件，这里统一修正权限
+chmod 755 /www/luci-static/win11 /usr/share/ucode/luci/template/themes/win11
+chmod 644 /www/luci-static/win11/* /www/luci-static/resources/menu-win11.js \
+	/usr/share/ucode/luci/template/themes/win11/*
+
 # router-side wallpaper storage: rpcd object + ACL (same pattern
 # as luci.51ddns / Argon). The uploaded wallpaper file, if any,
 # lives outside the package and is never touched here.
@@ -60,6 +65,7 @@ uci set luci.themes.Win11=/luci-static/win11
 uci set luci.main.mediaurlbase=/luci-static/win11
 uci commit luci
 
+rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache
 /etc/init.d/rpcd restart
 /etc/init.d/uhttpd restart
 
